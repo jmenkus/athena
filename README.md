@@ -22,7 +22,18 @@ python3 -m unittest discover -s tests -v
 
 # 3. Start Athena locally on http://127.0.0.1:8444 (zero API keys required)
 python3 -m athena serve --port 8444
+
+# 4. Or compile a standalone static browser bundle (IndexedDB state, zero Python server at runtime)
+python3 -m athena build-static dist
 ```
+
+### Static Browser & Playtest Keystore Mode (`build-static`)
+
+`python3 -m athena build-static dist` compiles the course pack (including precomputed variants for any `solvers/*.py` drills) and bundles the client-side `IndexedDB` FSRS-5 + FIRe engine (`local-engine.js`) into `dist/` so it can be hosted on any static CDN or subfolder.
+
+When paired with the optional serverless keystore functions in `netlify/functions/`:
+- **`athena-feedback.mjs` (`/api/ff/feedback`):** Collects tester *"Flag Unclear"* clicks, misconception trap hits, and written UX notes into a key-value blob store; view the private triage report at `/.netlify/functions/athena-feedback?key=<ATHENA_ADMIN_KEY>`.
+- **`athena-ai.mjs` (`/api/ff/ai`):** Optional invite-code gated (`ATHENA_INVITE_CODE`) and daily rate-limited (`ATHENA_DAILY_AI_LIMIT`, default `250`) stateless LLM proxy for playtesters.
 
 ### Optional AI & Proxy Auth Environment Variables
 

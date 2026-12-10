@@ -20,13 +20,53 @@
     selectedNerdKp: null,
   };
 
+  const isStaticBundle = document.documentElement.getAttribute("data-runtime") === "static";
+  let localEngine = null;
+
+  async function ensureLocalEngine() {
+    if (!localEngine) {
+      const res = await fetch("./course-pack.json");
+      if (!res.ok) throw new Error(`Failed to load course-pack.json (HTTP ${res.status})`);
+      const bundle = await res.json();
+      localEngine = await window.AthenaLocalEngine.createLocalEngine(bundle);
+    }
+    return localEngine;
+  }
+
   async function apiGet(path) {
+    if (isStaticBundle) {
+      const eng = await ensureLocalEngine();
+      if (path === "/api/bootstrap") return eng.bootstrap();
+      if (path.startsWith("/api/topic?")) {
+        const id = new URLSearchParams(path.split("?")[1]).get("id");
+        return eng.getTopic(id);
+      }
+      if (path.startsWith("/api/references/search?")) {
+        const q = new URLSearchParams(path.split("?")[1]).get("q");
+        return eng.searchReferences(q);
+      }
+      if (path === "/api/telemetry/export") return eng.exportTelemetry();
+      throw new Error(`Unsupported static GET ${path}`);
+    }
     const res = await fetch(path, { credentials: "same-origin" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
   }
 
   async function apiPost(path, body) {
+    if (isStaticBundle) {
+      const eng = await ensureLocalEngine();
+      if (path === "/api/settings") return eng.updateSettings(body || {});
+      if (path === "/api/exercise/next") return eng.nextExercise(body || {});
+      if (path === "/api/exercise/submit") return eng.submitAttempt(body || {});
+      if (path === "/api/kp/known-cold") return eng.markKnownCold(body.kp_id, body.pinned);
+      if (path === "/api/clarity") return eng.clarity(body || {});
+      if (path === "/api/fsrs/optimize") {
+        return { updated: false, observations: 0, initial_loss: 0, final_loss: 0 };
+      }
+      if (path === "/api/triage/draft-upgrade") return { available: false, proposal_markdown: "" };
+      throw new Error(`Unsupported static POST ${path}`);
+    }
     const res = await fetch(path, {
       method: "POST",
       credentials: "same-origin",
@@ -85,6 +125,15 @@
     const tCount = (ov.triage_queue || []).length;
     triageBadge.hidden = tCount === 0;
     triageBadge.textContent = String(tCount);
+
+    const ffBtn = document.getElementById("btn-ff-feedback");
+    if (ffBtn) {
+      ffBtn.hidden = !isStaticBundle;
+      if (isStaticBundle) {
+        const nick = settings.tester_nickname ? ` (${settings.tester_nickname})` : "";
+        ffBtn.textContent = `Feedback / Key${nick}`;
+      }
+    }
   }
 
   function switchView(viewName) {
@@ -903,7 +952,12 @@
           }
           <div style="margin-top:0.85rem;display:flex;gap:0.5rem;flex-wrap:wrap">
             <button class="btn secondary small" id="btn-opt-fsrs">Run Offline FSRS Optimizer</button>
-            <a class="btn secondary small" href="/api/telemetry/export" target="_blank" style="text-decoration:none">Export Raw JSON</a>
+            <button class="btn secondary small" id="btn-export-json" type="button">Export Raw JSON</button>
+            ${
+              isStaticBundle
+                ? `<label class="btn secondary small" style="cursor:pointer">Import JSON<input id="inp-import-json" type="file" accept="application/json" hidden /></label>`
+                : ""
+            }
           </div>
           <div id="opt-status" class="mono-meta" style="margin-top:0.5rem"></div>
         </div>
@@ -960,6 +1014,29 @@
         `Observations: ${res.observations} · Loss ${res.initial_loss} → ${res.final_loss} (${res.updated ? "weights updated" : "kept current prior"})`;
       if (res.updated) await bootstrap();
     });
+
+    container.querySelector("#btn-export-json").addEventListener("click", async () => {
+      const snapshot = await apiGet("/api/telemetry/export");
+      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `athena-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    const importInput = container.querySelector("#inp-import-json");
+    if (importInput) {
+      importInput.addEventListener("change", async () => {
+        const file = importInput.files && importInput.files[0];
+        if (!file) return;
+        const parsed = JSON.parse(await file.text());
+        const eng = await ensureLocalEngine();
+        await eng.importTelemetry(parsed);
+        await bootstrap();
+      });
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1059,6 +1136,48 @@
     applyGlobalChrome();
     renderActiveView();
   });
+
+  const ffOpenBtn = document.getElementById("btn-ff-feedback");
+  const ffDrawer = document.getElementById("feedback-drawer");
+  if (ffOpenBtn && ffDrawer) {
+    ffOpenBtn.addEventListener("click", () => {
+      const s = (state.overview && state.overview.settings) || {};
+      document.getElementById("ff-nickname").value = s.tester_nickname || "";
+      document.getElementById("ff-invite").value = s.invite_code || "";
+      const ctx = state.currentTopic
+        ? `Context: Topic ${state.currentTopic.topic_id || "remedial"} · ${state.activeKpId || ""}`
+        : "Context: Skill Graph";
+      document.getElementById("feedback-context").textContent = ctx;
+      document.getElementById("ff-status").textContent = "";
+      ffDrawer.hidden = false;
+    });
+    document.getElementById("feedback-close").addEventListener("click", () => {
+      ffDrawer.hidden = true;
+    });
+    document.getElementById("ff-save-profile").addEventListener("click", async () => {
+      const tester_nickname = document.getElementById("ff-nickname").value.trim().slice(0, 40);
+      const invite_code = document.getElementById("ff-invite").value.trim();
+      const res = await apiPost("/api/settings", { tester_nickname, invite_code });
+      state.overview = res.overview;
+      applyGlobalChrome();
+      renderActiveView();
+      document.getElementById("ff-status").textContent = "Saved.";
+    });
+    document.getElementById("ff-send-note").addEventListener("click", async () => {
+      if (!isStaticBundle) return;
+      const note = document.getElementById("ff-note").value.trim();
+      if (!note) return;
+      const eng = await ensureLocalEngine();
+      const resp = await eng.submitFeedbackNote(note, {
+        topic_id: (state.currentTopic && state.currentTopic.topic_id) || "",
+        kp_id: state.activeKpId || "",
+      });
+      document.getElementById("ff-note").value = "";
+      document.getElementById("ff-status").textContent = resp.sent
+        ? "Feedback sent—thank you!"
+        : "Saved locally (feedback endpoint offline).";
+    });
+  }
 
   bootstrap().catch((err) => {
     document.getElementById("view-dag").innerHTML = `<div class="panel-card"><strong>Failed to initialize Athena:</strong> ${esc(err.message)}</div>`;

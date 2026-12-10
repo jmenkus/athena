@@ -1,0 +1,6 @@
+[build]
+  command = "python3 -m athena build-static dist"
+  publish = "dist"
+
+[functions]
+  directory = "netlify/functions"

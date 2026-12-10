@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Athena — Mastery Learning</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="topbar">
@@ -24,6 +24,7 @@
 
       <button id="toggle-nerd" type="button" class="pill-toggle" title="Toggle live FSRS DSR badges">Nerd HUD</button>
       <button id="toggle-ai" type="button" class="pill-toggle" title="Toggle optional AI assistance">AI: Off</button>
+      <button id="btn-ff-feedback" type="button" class="pill-toggle" hidden title="Send usability or lesson feedback &amp; configure invite key">Feedback / Key</button>
 
       <div class="xp-pill" id="xp-pill" title="Daily effort-calibrated XP">0 / 25 XP</div>
     </div>
@@ -54,7 +55,36 @@
     <div id="drawer-body" class="drawer-body"></div>
   </aside>
 
-  <script src="/math.js"></script>
-  <script src="/app.js"></script>
+  <aside id="feedback-drawer" class="clarity-drawer" hidden aria-label="Playtest feedback and invite key">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-kicker">Usability Feedback &amp; Invite Access</div>
+        <div id="feedback-context" class="mono-meta">Static Browser Mode (IndexedDB)</div>
+      </div>
+      <button id="feedback-close" type="button" class="icon-btn" aria-label="Close feedback drawer">&times;</button>
+    </div>
+    <div class="drawer-body">
+      <div class="kicker">Tester Profile &amp; Optional AI Invite Key</div>
+      <label class="mono-meta" for="ff-nickname">Your First Name / Handle (optional, attached to feedback)</label>
+      <input id="ff-nickname" type="text" placeholder="e.g. Alex" style="margin:0.25rem 0 0.7rem" />
+      <label class="mono-meta" for="ff-invite">Invite Code (unlocks cloud AI tutor in static mode)</label>
+      <input id="ff-invite" type="password" placeholder="Optional invite passcode…" style="margin:0.25rem 0 0.7rem" />
+      <button id="ff-save-profile" type="button" class="btn secondary small">Save Profile / Key</button>
+
+      <hr style="border:none;border-top:1px solid var(--border-hairline);margin:1.15rem 0" />
+
+      <div class="kicker">Send UX or Curriculum Feedback</div>
+      <p class="topic-summary">Spot a confusing explanation, awkward mobile control, or typo? Your note is tagged with your active lesson/KP automatically.</p>
+      <textarea id="ff-note" placeholder="What felt confusing, too slow, too fast, or broken?"></textarea>
+      <div style="margin-top:0.6rem;display:flex;align-items:center;gap:0.6rem">
+        <button id="ff-send-note" type="button" class="btn small">Send Feedback</button>
+        <span id="ff-status" class="mono-meta"></span>
+      </div>
+    </div>
+  </aside>
+
+  <script src="./math.js"></script>
+  <script src="./local-engine.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

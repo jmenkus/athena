@@ -10,6 +10,7 @@ from typing import Optional, Sequence
 
 from .course import course_trust_signals, lint_course, load_course
 from .server import AthenaApp, create_server
+from .static_export import build_static_site
 
 
 def _default_course_dir() -> Path:
@@ -162,6 +163,29 @@ def cmd_init_course(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_build_static(args: argparse.Namespace) -> int:
+    course_dir = Path(args.course).expanduser().resolve()
+    out_dir = Path(args.out_dir).expanduser().resolve()
+    allow_solvers = not bool(args.disallow_solvers)
+    course = load_course(course_dir)
+    _print_trust_warnings(course)
+    try:
+        summary = build_static_site(
+            course_dir=course_dir,
+            out_dir=out_dir,
+            solver_variants=args.solver_variants,
+            allow_solvers=allow_solvers,
+        )
+    except ValueError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"OK: Built static bundle for '{summary['course_id']}' -> {summary['out_dir']} "
+        f"({summary['modules']} modules, {summary['topics']} topics, {summary['kps']} KPs)."
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="athena", description="Athena mastery learning engine")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -193,6 +217,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--id", required=True)
     p_init.add_argument("--title", required=True)
     p_init.set_defaults(func=cmd_init_course)
+
+    p_static = sub.add_parser("build-static", help="Compile a standalone client-side static web bundle")
+    p_static.add_argument("out_dir", nargs="?", default="dist")
+    p_static.add_argument("--course", default=os.environ.get("ATHENA_COURSE_DIR", str(_default_course_dir())))
+    p_static.add_argument("--solver-variants", type=int, default=24)
+    p_static.add_argument(
+        "--disallow-solvers",
+        action="store_true",
+        help="Reject Python solvers/*.py during static build",
+    )
+    p_static.set_defaults(func=cmd_build_static)
 
     return parser
 

@@ -12,6 +12,8 @@ data/
 *.db-wal
 dist/
 build/
+node_modules/
+.netlify/
 *.egg-info/
 .DS_Store
 .pytest_cache/
