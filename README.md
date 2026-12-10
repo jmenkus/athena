@@ -38,6 +38,16 @@ python3 -m athena serve --port 8444
 | `ATHENA_LLM_API_KEY` | *(empty)* | API key for optional AI layer |
 | `ATHENA_LLM_MODEL_FAST` | *(provider default)* | Fast model identifier for inline block explanations & rubric checks |
 | `ATHENA_LLM_MODEL_PRIMARY` | *(provider default)* | Primary model identifier for lesson rewrite proposals & deep synthesis |
+| `ATHENA_ALLOW_SOLVERS` | `true` | Set to `false` (or pass `--disallow-solvers`) to block Python `solvers/*.py` execution on untrusted third-party courses |
+
+## Security Warning: Third-Party & Community Course Packs
+
+Treat third-party course packs downloaded from external repositories with the same caution as **untrusted community plugins**:
+
+1. **Code Execution Risk (`solvers/*.py`):** While declarative `TOML` exercises use a restricted mathematical expression parser, courses may also bundle Python modules under `solvers/`. Athena's static AST check in `python3 -m athena lint` catches accidental impure imports, **not** adversarial CPython sandbox escapes or resource-exhaustion attacks. Always audit `solvers/*.py` before loading a community course, or run with `--disallow-solvers` (`ATHENA_ALLOW_SOLVERS=false`) to reject executable solver modules completely.
+2. **Indirect Prompt Injection Risk (When Optional AI Is Enabled):** When `ATHENA_AI_ENABLED` is active, course prose, `ai_hint` attributes, `rubric` text, and `course.toml` `[ai]` instructions from the loaded pack are inserted into LLM prompts. A malicious community course could embed prompt-injection payloads to manipulate tutor responses or rubric grading:
+   - Keep **AI Assist disabled** (`ATHENA_AI_ENABLED=false`) when evaluating unreviewed community courses.
+   - Only point `ATHENA_LLM_BASE_URL` / `ATHENA_LLM_API_KEY` at a **bare, stateless text-completion API** with zero tool, filesystem, shell, or account privileges—**never** route Athena through an agentic gateway that has access to tools or private data.
 
 ## License
 

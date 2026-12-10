@@ -50,7 +50,11 @@ class AthenaApp:
         self.db = LearnerDB(data_dir / "learner.db")
         ai = OptionalAIAdapter(cfg)
         webhook_url = (cfg.get("ATHENA_WEBHOOK_URL") or "").strip()
-        self.engine = AthenaEngine(course=course, db=self.db, ai=ai, webhook_url=webhook_url)
+        raw_solvers = (cfg.get("ATHENA_ALLOW_SOLVERS") or "true").strip().lower()
+        allow_solvers = raw_solvers not in ("0", "false", "no", "off")
+        self.engine = AthenaEngine(
+            course=course, db=self.db, ai=ai, webhook_url=webhook_url, allow_solvers=allow_solvers
+        )
 
     def close(self) -> None:
         self.db.close()

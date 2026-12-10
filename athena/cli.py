@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 from typing import Optional, Sequence
 
-from .course import lint_course, load_course
+from .course import course_trust_signals, lint_course, load_course
 from .server import AthenaApp, create_server
 
 
@@ -24,15 +24,34 @@ def _default_data_dir() -> Path:
     return (Path.home() / ".local" / "share" / "athena").resolve()
 
 
+def _print_trust_warnings(course) -> None:
+    signals = course_trust_signals(course)
+    if signals["has_executable_solvers"]:
+        files = ", ".join(signals["solver_files"])
+        print(
+            f"[SECURITY NOTICE] Course '{course.course_id}' includes executable Python solver module(s): {files}. "
+            "Audit solver code before running untrusted community packs, or pass --disallow-solvers.",
+            file=sys.stderr,
+        )
+    if signals["has_custom_ai_prompts"]:
+        print(
+            f"[SECURITY NOTICE] Course '{course.course_id}' defines custom [ai] prompt/hint fields. "
+            "Untrusted community courses carry indirect prompt-injection risk when optional AI features are enabled.",
+            file=sys.stderr,
+        )
+
+
 def cmd_lint(args: argparse.Namespace) -> int:
     target = Path(args.course_dir).resolve()
-    errors = lint_course(target, fuzz_seeds=args.seeds)
+    allow_solvers = not bool(args.disallow_solvers)
+    errors = lint_course(target, fuzz_seeds=args.seeds, allow_solvers=allow_solvers)
     if errors:
         print(f"FAIL: {len(errors)} validation error(s) in {target}:", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
     course = load_course(target)
+    _print_trust_warnings(course)
     ready_topics = sum(1 for t in course.topics_by_id.values() if t.status == "ready")
     planned_topics = sum(1 for t in course.topics_by_id.values() if t.status == "planned")
     print(
@@ -46,14 +65,19 @@ def cmd_lint(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     course_dir = Path(args.course).expanduser().resolve()
     data_dir = Path(args.data_dir).expanduser().resolve()
-    errors = lint_course(course_dir, fuzz_seeds=10)
+    env = dict(os.environ)
+    if args.disallow_solvers:
+        env["ATHENA_ALLOW_SOLVERS"] = "false"
+    allow_solvers = (env.get("ATHENA_ALLOW_SOLVERS") or "true").strip().lower() not in ("0", "false", "no", "off")
+    errors = lint_course(course_dir, fuzz_seeds=10, allow_solvers=allow_solvers)
     if errors:
         print("Course pack failed pre-flight validation:", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    app = AthenaApp(course_dir=course_dir, data_dir=data_dir)
+    app = AthenaApp(course_dir=course_dir, data_dir=data_dir, env=env)
+    _print_trust_warnings(app.engine.course)
     httpd = create_server(app, host=args.host, port=args.port)
     addr, bound_port = httpd.server_address[:2]
     print(f"Athena listening on http://{addr}:{bound_port} (course={app.engine.course.course_id}, auth={app.auth_mode})")
@@ -145,6 +169,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_lint = sub.add_parser("lint", help="Validate an Athena course pack")
     p_lint.add_argument("course_dir", nargs="?", default=str(_default_course_dir()))
     p_lint.add_argument("--seeds", type=int, default=40, help="Number of parametric fuzz seeds per exercise")
+    p_lint.add_argument(
+        "--disallow-solvers",
+        action="store_true",
+        help="Reject executable Python solvers/*.py (require declarative TOML expressions only)",
+    )
     p_lint.set_defaults(func=cmd_lint)
 
     p_serve = sub.add_parser("serve", help="Run the Athena web server")
@@ -152,6 +181,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--port", type=int, default=int(os.environ.get("ATHENA_PORT", "8444")))
     p_serve.add_argument("--course", default=os.environ.get("ATHENA_COURSE_DIR", str(_default_course_dir())))
     p_serve.add_argument("--data-dir", default=str(_default_data_dir()))
+    p_serve.add_argument(
+        "--disallow-solvers",
+        action="store_true",
+        help="Block executable Python solvers/*.py at runtime for untrusted community courses",
+    )
     p_serve.set_defaults(func=cmd_serve)
 
     p_init = sub.add_parser("init-course", help="Scaffold a new shareable course pack")

@@ -169,3 +169,16 @@ The built-in linter enforces seven deterministic checks in CI:
 5. Zero-LLM offline completeness across all `status = "ready"` topics.
 6. 50-seed parametric fuzzing (verifying finite answers and ensuring no trap value collides within `1.5 * abs_tol` of the true answer).
 7. Static AST security audit of any Python files under `solvers/`.
+
+---
+
+## 7. Security Warning: Community Courses (Code Execution & Prompt Injection)
+
+Installing a third-party course pack carries risks comparable to installing a community plugin:
+
+- **Arbitrary Code Execution Risk (`solvers/*.py`):** Static AST checks in `athena lint` restrict imports to pure standard-library math modules as a guardrail against author mistakes, **not** as a hardened OS or VM security boundary against adversarial Python code. Users evaluating untrusted community courses MUST audit `solvers/*.py` line-by-line before running, or pass `--disallow-solvers` (`ATHENA_ALLOW_SOLVERS=false`) so only zero-import declarative expressions (`mode = "declarative"`) are permitted.
+- **Indirect Prompt Injection (`[ai]`, `ai_hint`, Markdown & Rubrics):** When a learner enables optional LLM features, text from `course.toml` (`[ai].tutor_persona`, `guardrails`), `:::deep-dive{ai_hint="..."}`, lesson Markdown, and rubrics is sent inside model prompts. Untrusted course content can attempt indirect prompt injection to alter model outputs:
+  1. Learners should review `[ai]` fields and `ai_hint` attributes or leave `ATHENA_AI_ENABLED=false` on unverified community packs.
+  2. Athena's LLM adapter invokes stateless, tool-free text completions; users must **never** point `ATHENA_LLM_BASE_URL` at a tool-enabled agent proxy capable of executing commands, reading files, or sending messages.
+  3. All Markdown and LLM responses are HTML-escaped on the client prior to formatting and MathML rendering to prevent DOM XSS.
+

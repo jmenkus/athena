@@ -721,6 +721,7 @@
     const aiControls = state.overview.ai_active
       ? `<div class="panel-card" style="padding:0.85rem">
            <div class="kicker">Optional Socratic AI Tutor</div>
+           <p class="mono-meta" style="margin:0 0 0.5rem">Security note: course text &amp; hints are passed into model prompts. Keep AI off on unreviewed community courses.</p>
            <div style="display:flex;flex-wrap:wrap;gap:0.35rem;margin-bottom:0.5rem">
              <button class="btn secondary small" data-ai-intent="intuition">Plain Intuition</button>
              <button class="btn secondary small" data-ai-intent="derivation">Math Derivation</button>
@@ -912,6 +913,19 @@
         <div class="kicker">FSRS-5 19-Parameter Weight Vector (w0 .. w18)</div>
         <div class="weights-grid">${weightsInputs}</div>
         <button class="btn secondary small" id="btn-save-weights">Save Custom Weights</button>
+      </div>
+
+      <div class="panel-card">
+        <div class="kicker">Course Pack Security &amp; Trust Audit</div>
+        <h3 style="margin:0.2rem 0 0.45rem">Community Course Plugin Risk Profile</h3>
+        <p class="topic-summary">Third-party course packs carry code-execution risk (if executable <code>solvers/*.py</code> modules are present) and indirect prompt-injection risk (when optional AI features read course prose and <code>[ai]</code> instructions). Audit untrusted community packs before loading, use <code>--disallow-solvers</code> when needed, and only connect stateless, zero-tool completion APIs.</p>
+        <p class="mono-meta">Loaded pack: <strong>${esc(state.overview.course.course_id)}</strong> · Python solvers present: <strong>${
+          (state.overview.course.trust_signals && state.overview.course.trust_signals.solver_files || []).join(", ") || "none"
+        }</strong> (execution ${
+          state.overview.course.trust_signals && state.overview.course.trust_signals.solvers_enabled ? "enabled" : "blocked"
+        }) · Custom AI prompt fields: <strong>${
+          state.overview.course.trust_signals && state.overview.course.trust_signals.has_custom_ai_prompts ? "yes" : "no"
+        }</strong></p>
       </div>`;
 
     const rSlider = container.querySelector("#inp-r");

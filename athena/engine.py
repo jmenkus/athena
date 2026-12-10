@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import urllib.request
 
 from .ai import OptionalAIAdapter
-from .course import CoursePack, KnowledgePoint, Topic, grade_instance, instantiate_exercise
+from .course import CoursePack, KnowledgePoint, Topic, course_trust_signals, grade_instance, instantiate_exercise
 from .db import LearnerDB, iso_now, utc_now
 from .fsrs import (
     MemoryState,
@@ -35,11 +35,13 @@ class AthenaEngine:
         db: LearnerDB,
         ai: Optional[OptionalAIAdapter] = None,
         webhook_url: str = "",
+        allow_solvers: bool = True,
     ) -> None:
         self.course = course
         self.db = db
         self.ai = ai or OptionalAIAdapter({})
         self.webhook_url = webhook_url.strip()
+        self.allow_solvers = allow_solvers
         self.db.sync_course(self.course)
         self._solver_cache: Dict[str, Callable[..., Dict[str, Any]]] = {}
         self.kp_encompassing = self._build_kp_encompassing_graph()
@@ -225,6 +227,10 @@ class AthenaEngine:
                 "version": self.course.version,
                 "license_content": self.course.license_content,
                 "license_code": self.course.license_code,
+                "trust_signals": {
+                    **course_trust_signals(self.course),
+                    "solvers_enabled": self.allow_solvers,
+                },
             },
             "settings": settings,
             "effective_speed": eff_speed,
@@ -419,7 +425,9 @@ class AthenaEngine:
             kp = self.course.kps_by_id[chosen_kp_id]
             auto_specs = [ex for ex in kp.exercises if ex.get("type") in ("parametric", "scenario")]
             spec = random.SystemRandom().choice(auto_specs or kp.exercises)
-            inst = instantiate_exercise(self.course, spec, seed=seed, solver_cache=self._solver_cache)
+            inst = instantiate_exercise(
+                self.course, spec, seed=seed, solver_cache=self._solver_cache, allow_solvers=self.allow_solvers
+            )
             return self._register_public_instance(kp, inst, mode="remedial", ephemeral_id=ephemeral_id)
 
         if not kp_id or kp_id not in self.course.kps_by_id:
@@ -441,7 +449,9 @@ class AthenaEngine:
                 candidates = non_fr
 
         spec = candidates[seed % len(candidates)]
-        inst = instantiate_exercise(self.course, spec, seed=seed, solver_cache=self._solver_cache)
+        inst = instantiate_exercise(
+            self.course, spec, seed=seed, solver_cache=self._solver_cache, allow_solvers=self.allow_solvers
+        )
         return self._register_public_instance(kp, inst, mode=mode, ephemeral_id=None)
 
     def _register_public_instance(

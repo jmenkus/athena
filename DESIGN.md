@@ -57,4 +57,7 @@ All surfaces, native MathML formulas, and SVG charts consume semantic CSS custom
 ## 4. Security & Extension Hooks
 
 - **Loopback & Fail-Closed Trusted-Header Auth:** Binds to `127.0.0.1:8444` by default. Supports `ATHENA_AUTH_MODE=none` (local single-user desktop), `trusted_header` (verifying reverse-proxy identity headers fail-closed, returning `503` if unconfigured and `403` on mismatch), or `bearer`, plus CSRF token verification on all mutating `POST` routes.
+- **Community Course Threat Model (RCE & Indirect Prompt Injection):**
+  - *Executable Solvers (`solvers/*.py`):* Static AST import checks provide defense-in-depth against accidental I/O, not a hardened sandbox against adversarial Python execution. `--disallow-solvers` (`ATHENA_ALLOW_SOLVERS=false`) disables Python solver loading completely for untrusted third-party courses, and `athena lint` / `serve` emit explicit trust notices whenever `solvers/*.py` files exist.
+  - *Indirect Prompt Injection:* Course prose, rubrics, and `[ai]` persona fields enter LLM prompts when optional AI tutoring is enabled. Athena mitigates blast radius by issuing strictly stateless, zero-tool completion requests, escaping all rendered HTML/MathML on the client, surfacing course trust indicators in the UI, and warning operators never to route `ATHENA_LLM_BASE_URL` through a tool-enabled agent gateway.
 - **Vendor-Neutral Connectors:** Exposes `GET /api/v1/summary` (compact read-only study status) and optional outbound JSON webhooks on `module.mastered` and `kp.needs_rewrite`.

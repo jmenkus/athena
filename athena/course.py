@@ -315,11 +315,33 @@ def load_course(course_dir: Path) -> CoursePack:
 # ---------------------------------------------------------------------------
 
 
+def course_trust_signals(course: CoursePack) -> Dict[str, Any]:
+    """Inspect executable solver modules and custom AI prompt fields present in a course pack."""
+    solvers_dir = course.root_dir / "solvers"
+    solver_files = (
+        sorted(f"solvers/{p.name}" for p in solvers_dir.glob("*.py") if p.is_file())
+        if solvers_dir.is_dir()
+        else []
+    )
+    has_ai_hints = any(
+        bool(b.ai_hint)
+        for kp in course.kps_by_id.values()
+        for b in kp.blocks
+    )
+    has_ai_config = bool(course.ai_config.get("tutor_persona") or course.ai_config.get("guardrails"))
+    return {
+        "has_executable_solvers": len(solver_files) > 0,
+        "solver_files": solver_files,
+        "has_custom_ai_prompts": has_ai_config or has_ai_hints,
+    }
+
+
 def instantiate_exercise(
     course: CoursePack,
     exercise_spec: Mapping[str, Any],
     seed: int,
     solver_cache: Optional[Dict[str, Callable[..., Dict[str, Any]]]] = None,
+    allow_solvers: bool = True,
 ) -> Dict[str, Any]:
     """Generate a concrete, deterministic exercise instance from `exercise_spec` and `seed`."""
     ex_id = str(exercise_spec["id"])
@@ -363,6 +385,10 @@ def instantiate_exercise(
                 "params": env,
             }
         if mode == "solver":
+            if not allow_solvers:
+                raise UnsafeExpressionError(
+                    f"Executable Python solver disabled by policy (--disallow-solvers / ATHENA_ALLOW_SOLVERS=false): {ex_id}"
+                )
             fn_ref = str(gen["fn"])
             cache = solver_cache if solver_cache is not None else {}
             if fn_ref not in cache:
@@ -604,7 +630,7 @@ def _check_math_syntax(text: str, location: str) -> List[str]:
     return errors
 
 
-def lint_course(course_dir: Path, fuzz_seeds: int = 40) -> List[str]:
+def lint_course(course_dir: Path, fuzz_seeds: int = 40, allow_solvers: bool = True) -> List[str]:
     """Run all 7 deterministic CI validation checks on a course pack. Returns list of error strings."""
     errors: List[str] = []
     try:
@@ -711,7 +737,9 @@ def lint_course(course_dir: Path, fuzz_seeds: int = 40) -> List[str]:
                 seeds = range(fuzz_seeds) if ex_type == "parametric" else (0,)
                 for seed in seeds:
                     try:
-                        inst = instantiate_exercise(course, ex, seed=seed, solver_cache=solver_cache)
+                        inst = instantiate_exercise(
+                            course, ex, seed=seed, solver_cache=solver_cache, allow_solvers=allow_solvers
+                        )
                     except (UnsafeExpressionError, Exception) as exc:
                         errors.append(f"Exercise {ex_id} (seed={seed}): failed instantiation: {exc}")
                         break
