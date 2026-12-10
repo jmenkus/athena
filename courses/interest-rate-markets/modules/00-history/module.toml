@@ -1,0 +1,5 @@
+id = "00-history"
+order = 0
+title = "Optional Sidecar: Historical Evolution of Rate Markets"
+summary = "From perpetual sovereign consols and the 1951 Fed-Treasury Accord to modern repo, futures, swaps, and liquidity squeezes."
+optional = true

@@ -1,0 +1,5 @@
+id = "02-financing-auctions-players"
+order = 2
+title = "Module 2: Repo Financing, Primary Auctions & Market Players"
+summary = "Repo collateral plumbing (GC vs. Special), carry & roll-down cushions, Dutch auctions & Quarterly Refunding (TBAC), and institutional player balance sheets."
+optional = false

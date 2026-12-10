@@ -1,0 +1,60 @@
+# Athena — System & Pedagogical Design
+
+Athena is a self-hosted mastery learning engine built around cognitive-science research—combining **Bloom's Mastery Learning**, **Sweller's Worked-Example Effect**, **FSRS-5 (Free Spaced Repetition Scheduler)** memory modeling, and **Fractional Implicit Repetition (FIRe)** over hierarchical skill graphs—with strictly optional AI tutoring and grading hooks.
+
+---
+
+## 1. Architecture Boundaries
+
+- **Deterministic Core (`athena/`):** Pure Python 3.11+ standard-library backend (`sqlite3` in WAL mode + FTS5 full-text reference search, `tomllib` course loader, safe `ast` expression evaluator, `ThreadingHTTPServer`).
+- **Declarative Course Packs (`courses/<slug>/`):** Plain-text `TOML` + `CommonMark/LaTeX` packages governed by [docs/COURSE_SPEC.md](docs/COURSE_SPEC.md). Code and pure solvers are licensed under `Apache-2.0`; curriculum prose and non-code educational assets are licensed under `CC-BY-SA-4.0`.
+- **Out-of-Tree Learner State (`$ATHENA_DATA_DIR/learner.db`):** All user review logs, FSRS weights, clarity telemetry, and ephemeral remedial modules live strictly outside the Git working tree (defaulting to `~/.local/share/athena/learner.db`).
+- **Optional AI Layer (`athena/ai.py`):** Disabled by default when no provider key is configured (`ATHENA_AI_ENABLED=false`), and toggleable per session in the header UI. Supports standard HTTPS JSON chat-completion endpoints for Socratic block explanations, automated free-response rubric evaluation, narrative error post-mortems, and curriculum patch proposals.
+
+---
+
+## 2. Pedagogical & Scheduling Mechanics
+
+### 2.1 Prerequisite DAG & Fractional Implicit Repetition (FIRe)
+- A **Course** is a Directed Acyclic Graph (DAG) of **Topics**, each divided into sequential **Knowledge Points (KPs)** ordered from foundational mechanics to synthesis.
+- Edges carry both a boolean `prerequisite` gate and an `encompassing_weight` $e_{A \to B} \in [0, 1]$ measuring how strongly solving an exercise in $A$ forces active execution of upstream skill $B$.
+- **FSRS-5 DSR State:** Every KP tracks **Difficulty** $D \in [1, 10]$, **Stability** $S$ (days for recall probability to decay from $100\%$ to $90\%$), and instantaneous **Retrievability**:
+  $$R(t) = \left(1 + \frac{19}{81} \cdot \frac{t}{S}\right)^{-0.5}$$
+- **Upward Implicit Credit & Downward Blame:** Passing a downstream KP $A$ propagates discounted stability credit ($\gamma = e_{A \leadsto B} \cdot \min(1, t_B / I_B)$) down encompassing paths ($\le 3$ hops, $e_{A \leadsto B} \ge 0.25$), updating `last_implicit_seen_at` while keeping `last_explicit_seen_at` auditable. Failing $A$ on a known prerequisite trap flags the implicated upstream KP for immediate re-anchoring.
+- **Review Compression:** The daily session planner uses greedy weighted set-cover to select high-level synthesis reviews that clear multiple due prerequisites simultaneously.
+
+### 2.2 Learning Speed Dial vs. Prior-Knowledge Test-Out
+- **`Learning Speed` (`1x` | `2x` | `3x` | `auto`) — For Fast Learners of *New* Material:**
+  - Keeps 100% of teaching expositions visible (rendered as a single unified Topic brief at `2x/3x` without forced step-by-step drip-feeding).
+  - Compresses exercise gates (`mastery_gate_points = 3` at `1x` $\to$ `2` at `2x` $\to$ `1` synthesis leapfrog at `3x`). At `3x`, passing the top KP's synthesis exercise unassisted on the first try automatically masters preceding sub-KPs in that Topic via intra-topic FIRe and applies an initial stability boost $S_0$; missing it gracefully downshifts scaffolding for that Topic alone.
+- **`Test-Out` & `Known Cold` — For *Prior* Knowledge:**
+  - `Test-Out` skips exposition and serves unscaffolded challenge problems to credit full Topic mastery.
+  - `Known Cold` pins trivial KPs directly to $S = 180$ days so they never consume explicit review slots unless blamed by a downstream mistake.
+
+### 2.3 Longitudinal Error Diagnosis & Ephemeral Remedial Micro-Modules
+- Parametric generators and scenario distractors tag mistakes with canonical `misconception` IDs mapped to `implicated_kps` in `course.toml`.
+- When a `misconception` clusters ($\ge 3$ hits across recent attempts), Athena either:
+  1. **Re-anchors** a single decayed upstream KP, or
+  2. Injects a temporary **Ephemeral Remedial Sidecar Module** contrasting the learner's recent errors against the governing rules of the confused KPs and serving 4 interleaved discrimination drills. Once cleared (plus one 48-hour confirmation review), the ephemeral node archives automatically without bloating the permanent review deck.
+
+### 2.4 Block-Level Friction Telemetry & Curriculum Triage
+- Every exposition block and worked-example step carries a stable `block_id`.
+- Clicking `?` opens an offline-ready Clarity Drawer (author deep-dive notes, inline prerequisite KP cards, local SQLite FTS5 reference search, and a *"Flag Unclear"* counter, plus optional Socratic AI tabs).
+- Blocks with $\ge 3$ unclear flags or KPs with high first-try failure / lapse rates automatically enter the **Curriculum Triage Queue** (`needs_rewrite = true`).
+
+---
+
+## 3. Visual Theme Architecture (`data-theme`)
+
+All surfaces, native MathML formulas, and SVG charts consume semantic CSS custom properties (`<html data-theme="...">`) with zero external font CDNs:
+1. **`academy` *(Implemented Default)*:** Charcoal ink on warm stone/off-white paper, classic book serif typography, crisp monospace tickers, textbook measure.
+2. **`cyberpunk` *(Planned Token Preset)*:** Phosphor green and warm amber on carbon black, cassette-futurism CRT terminal styling.
+3. **`y2k` *(Planned Token Preset)*:** 1990s plain-HTML hypertext minimalism (`#000000` on `#FFFFFF`, classic blue/purple underlined links, crisp `0px`-radius borders and rules).
+4. **`vice84` *(Planned Token Preset)*:** 1980s twilight retrowave with deep indigo surfaces and purple-pink-orange-cyan sunset accents.
+
+---
+
+## 4. Security & Extension Hooks
+
+- **Loopback & Fail-Closed Trusted-Header Auth:** Binds to `127.0.0.1:8444` by default. Supports `ATHENA_AUTH_MODE=none` (local single-user desktop), `trusted_header` (verifying reverse-proxy identity headers fail-closed, returning `503` if unconfigured and `403` on mismatch), or `bearer`, plus CSRF token verification on all mutating `POST` routes.
+- **Vendor-Neutral Connectors:** Exposes `GET /api/v1/summary` (compact read-only study status) and optional outbound JSON webhooks on `module.mastered` and `kp.needs_rewrite`.

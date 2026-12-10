@@ -1,0 +1,5 @@
+id = "03-curves-and-risk"
+order = 3
+title = "Module 3: Bootstrapping, Forwards, Curves, Flies & Trading Dynamics"
+summary = "Zero/discount curve bootstrapping, modified duration & key-rate DV01, convexity & barbell-bullet value, forward rates vs. term premium, and 2s10s/2s5s10s fly trades."
+optional = false

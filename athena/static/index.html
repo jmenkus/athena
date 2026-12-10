@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="academy">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Athena — Mastery Learning</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <button id="nav-home" class="brand-btn" type="button">ATHENA</button>
+      <span id="course-badge" class="course-title-pill">Loading course…</span>
+    </div>
+
+    <div class="controls-bar">
+      <div class="speed-group" role="group" aria-label="Learning speed">
+        <span class="ctrl-label">Speed</span>
+        <button type="button" class="seg-btn" data-speed="1x" title="Stepwise scaffolding (3-pt gate)">1x</button>
+        <button type="button" class="seg-btn" data-speed="2x" title="Unified topic brief, skip novice warmups">2x</button>
+        <button type="button" class="seg-btn" data-speed="3x" title="Unified brief + 1-shot top-KP synthesis leapfrog">3x</button>
+        <button type="button" class="seg-btn" data-speed="auto" title="Auto-adapt speed from rolling accuracy">Auto</button>
+      </div>
+
+      <button id="toggle-nerd" type="button" class="pill-toggle" title="Toggle live FSRS DSR badges">Nerd HUD</button>
+      <button id="toggle-ai" type="button" class="pill-toggle" title="Toggle optional AI assistance">AI: Off</button>
+
+      <div class="xp-pill" id="xp-pill" title="Daily effort-calibrated XP">0 / 25 XP</div>
+    </div>
+  </header>
+
+  <nav class="subnav" aria-label="Primary views">
+    <button type="button" class="tab-btn active" data-view="dag">Skill Graph &amp; Queue</button>
+    <button type="button" class="tab-btn" data-view="study" id="tab-study">Active Lesson</button>
+    <button type="button" class="tab-btn" data-view="nerd">Engine &amp; FSRS Parameters</button>
+    <button type="button" class="tab-btn" data-view="triage">Curriculum Triage <span id="triage-count" class="count-badge" hidden>0</span></button>
+  </nav>
+
+  <main class="workspace">
+    <section id="view-dag" class="view-pane"></section>
+    <section id="view-study" class="view-pane" hidden></section>
+    <section id="view-nerd" class="view-pane" hidden></section>
+    <section id="view-triage" class="view-pane" hidden></section>
+  </main>
+
+  <aside id="clarity-drawer" class="clarity-drawer" hidden aria-label="Block clarity and reference drawer">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-kicker">Block Clarity &amp; References</div>
+        <div id="drawer-block-id" class="mono-meta"></div>
+      </div>
+      <button id="drawer-close" type="button" class="icon-btn" aria-label="Close drawer">&times;</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <script src="/math.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "athena-mastery"
+version = "0.1.0"
+description = "Research-backed mastery learning engine with hierarchical spaced repetition and optional AI tutoring"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.scripts]
+athena = "athena.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["athena*"]
+
+[tool.setuptools.package-data]
+athena = ["static/*"]

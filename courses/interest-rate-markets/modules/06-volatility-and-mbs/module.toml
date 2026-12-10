@@ -1,0 +1,5 @@
+id = "06-volatility-and-mbs"
+order = 6
+title = "Module 6: Rate Volatility, Swaptions, CMS, Callable Bonds & MBS"
+summary = "Normal (Bachelier bps) vs. lognormal vol & SABR, caps/floors, swaption 3D vol cube, CMS static swaption replication, callable OAS, and MBS convexity hedging."
+optional = false

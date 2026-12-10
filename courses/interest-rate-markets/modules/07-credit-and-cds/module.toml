@@ -1,0 +1,5 @@
+id = "07-credit-and-cds"
+order = 7
+title = "Module 7: Commercial Paper, Corporate Bonds & Credit Default Swaps"
+summary = "Commercial paper & money-market funding stress, IG/HY corporate bonds & spread taxonomy, new-issue swap rate-locks, and CDS hazard-rate & basis arbitrage."
+optional = false

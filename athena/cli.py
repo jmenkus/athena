@@ -1,0 +1,169 @@
+"""Command-line interface for Athena (`serve`, `lint`, `init-course`)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import sys
+from typing import Optional, Sequence
+
+from .course import lint_course, load_course
+from .server import AthenaApp, create_server
+
+
+def _default_course_dir() -> Path:
+    repo_root = Path(__file__).resolve().parent.parent
+    return repo_root / "courses" / "interest-rate-markets"
+
+
+def _default_data_dir() -> Path:
+    env_dir = os.environ.get("ATHENA_DATA_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+    return (Path.home() / ".local" / "share" / "athena").resolve()
+
+
+def cmd_lint(args: argparse.Namespace) -> int:
+    target = Path(args.course_dir).resolve()
+    errors = lint_course(target, fuzz_seeds=args.seeds)
+    if errors:
+        print(f"FAIL: {len(errors)} validation error(s) in {target}:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    course = load_course(target)
+    ready_topics = sum(1 for t in course.topics_by_id.values() if t.status == "ready")
+    planned_topics = sum(1 for t in course.topics_by_id.values() if t.status == "planned")
+    print(
+        f"OK: {course.title} ({course.course_id} v{course.version}) — "
+        f"{len(course.modules)} modules, {ready_topics} ready topics, "
+        f"{planned_topics} planned DAG nodes, {len(course.kps_by_id)} Knowledge Points verified."
+    )
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    course_dir = Path(args.course).expanduser().resolve()
+    data_dir = Path(args.data_dir).expanduser().resolve()
+    errors = lint_course(course_dir, fuzz_seeds=10)
+    if errors:
+        print("Course pack failed pre-flight validation:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+
+    app = AthenaApp(course_dir=course_dir, data_dir=data_dir)
+    httpd = create_server(app, host=args.host, port=args.port)
+    addr, bound_port = httpd.server_address[:2]
+    print(f"Athena listening on http://{addr}:{bound_port} (course={app.engine.course.course_id}, auth={app.auth_mode})")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+        app.close()
+    return 0
+
+
+def cmd_init_course(args: argparse.Namespace) -> int:
+    root = Path(args.target_dir).expanduser().resolve()
+    mod_dir = root / "modules" / "01-foundations"
+    mod_dir.mkdir(parents=True, exist_ok=True)
+    (root / "references").mkdir(exist_ok=True)
+
+    course_toml = root / "course.toml"
+    if not course_toml.exists():
+        course_toml.write_text(
+            f'spec_version = "1.0"\n'
+            f'id = "{args.id}"\n'
+            f'title = "{args.title}"\n'
+            f'version = "0.1.0"\n\n'
+            f"[license]\n"
+            f'content = "CC-BY-SA-4.0"\n'
+            f'code = "Apache-2.0"\n\n'
+            f"[defaults]\n"
+            f"mastery_gate_points = 3\n"
+            f"numeric_abs_tol = 0.01\n",
+            encoding="utf-8",
+        )
+
+    mod_toml = mod_dir / "module.toml"
+    if not mod_toml.exists():
+        mod_toml.write_text(
+            'id = "01-foundations"\n'
+            "order = 1\n"
+            'title = "Module 1: Foundations"\n'
+            'summary = "Core building blocks."\n'
+            "optional = false\n",
+            encoding="utf-8",
+        )
+
+    sample_topic = mod_dir / "1.1-intro.md"
+    if not sample_topic.exists():
+        sample_topic.write_text(
+            '+++\n'
+            'id = "1.1"\n'
+            'slug = "intro"\n'
+            'title = "1.1 Core Foundations"\n'
+            'status = "ready"\n'
+            'xp = 10\n'
+            'optional = false\n'
+            'summary = "Introductory knowledge point."\n'
+            '+++\n\n'
+            '## KP 1: Linear Scaling {#kp1}\n\n'
+            '{#exp-1}\n'
+            'Given scale factor $k$ and base input $x$, the output is $y = k \\cdot x$.\n\n'
+            '### Worked Example\n\n'
+            'For $k = 3$ and $x = 12$, $y = 3 \\times 12 = 36$.\n\n'
+            '```toml exercises\n'
+            '[[exercises]]\n'
+            'id = "1.1.kp1.ex1"\n'
+            'type = "parametric"\n'
+            'prompt = """Compute $y = k \\\\cdot x$ for $k = {{k}}$ and $x = {{x}}$."""\n\n'
+            '[exercises.generator]\n'
+            'mode = "declarative"\n\n'
+            '[exercises.generator.params]\n'
+            'k = { dist = "int", min = 2, max = 9 }\n'
+            'x = { dist = "int", min = 5, max = 25 }\n\n'
+            '[exercises.answer]\n'
+            'expr = "k * x"\n'
+            'abs_tol = 0.01\n'
+            '```\n',
+            encoding="utf-8",
+        )
+
+    print(f"Initialized Athena course pack at {root}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="athena", description="Athena mastery learning engine")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_lint = sub.add_parser("lint", help="Validate an Athena course pack")
+    p_lint.add_argument("course_dir", nargs="?", default=str(_default_course_dir()))
+    p_lint.add_argument("--seeds", type=int, default=40, help="Number of parametric fuzz seeds per exercise")
+    p_lint.set_defaults(func=cmd_lint)
+
+    p_serve = sub.add_parser("serve", help="Run the Athena web server")
+    p_serve.add_argument("--host", default=os.environ.get("ATHENA_HOST", "127.0.0.1"))
+    p_serve.add_argument("--port", type=int, default=int(os.environ.get("ATHENA_PORT", "8444")))
+    p_serve.add_argument("--course", default=os.environ.get("ATHENA_COURSE_DIR", str(_default_course_dir())))
+    p_serve.add_argument("--data-dir", default=str(_default_data_dir()))
+    p_serve.set_defaults(func=cmd_serve)
+
+    p_init = sub.add_parser("init-course", help="Scaffold a new shareable course pack")
+    p_init.add_argument("target_dir")
+    p_init.add_argument("--id", required=True)
+    p_init.add_argument("--title", required=True)
+    p_init.set_defaults(func=cmd_init_course)
+
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
