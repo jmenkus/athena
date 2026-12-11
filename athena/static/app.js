@@ -94,7 +94,7 @@
 
   function stripModulePrefix(title) {
     return String(title || "")
-      .replace(/^Module\s+\d+(?:\s*\([^)]*\))?\s*:\s*/i, "")
+      .replace(/^(?:Module\s+\d+(?:\s*\([^)]*\))?|Optional\s+Sidecar)\s*:\s*/i, "")
       .trim();
   }
 
@@ -484,23 +484,25 @@
       })
       .join("");
 
-    const optionalHtml = optionalModules.length
-      ? `<details class="optional-drawer">
-           <summary>Optional Enrichment — ${esc(stripModulePrefix(optionalModules[0].title))} (${optionalModules.reduce((a, m) => a + m.topics.length, 0)} background lessons — does not block core milestones)</summary>
-           ${optionalModules
-             .map(
-               (mod) => `
-               <div style="margin-top:0.9rem">
-                 <div class="kicker">${esc(stripModulePrefix(mod.title))}</div>
-                 <p class="topic-summary" style="margin-bottom:0.65rem">${esc(mod.summary)}</p>
-                 <div class="optional-grid">
-                   ${mod.topics.map((t) => renderTreeNodeHtml(t, hud)).join("")}
-                 </div>
-               </div>`
-             )
-             .join("")}
-         </details>`
-      : "";
+    const optionalHtml = optionalModules
+      .map((mod) => {
+        const cleanTitle = stripModulePrefix(mod.title);
+        return `
+          <section class="optional-section">
+            <div class="optional-section-header">
+              <div>
+                <div class="kicker">Optional Enrichment · Does Not Block Core Milestones</div>
+                <h3 class="optional-section-title">${esc(cleanTitle)}</h3>
+                <p class="topic-summary" style="margin-bottom:0">${esc(mod.summary)}</p>
+              </div>
+              <span class="mono-meta">${mod.topics.length} background lesson${mod.topics.length === 1 ? "" : "s"}</span>
+            </div>
+            <div class="optional-grid">
+              ${mod.topics.map((t) => renderTreeNodeHtml(t, hud)).join("")}
+            </div>
+          </section>`;
+      })
+      .join("");
 
     container.innerHTML = `${heroHtml}<div class="skill-tree">${treeStagesHtml}</div>${optionalHtml}`;
 
@@ -718,13 +720,13 @@
           .join("");
 
         const weHtml = kp.worked_example
-          ? `<details class="worked-example-box" ${topic.unified_brief && !isTarget ? "" : "open"}>
-               <summary><strong>Worked Example</strong></summary>
-               <div class="content-block" style="margin-top:0.55rem">
+          ? `<div class="worked-example-box">
+               <div class="kicker">Worked Example</div>
+               <div class="content-block" style="margin-bottom:0">
                  ${renderMarkdown(kp.worked_example.markdown)}
                  <button type="button" class="clarity-btn" data-clarity-kp="${esc(kp.kp_id)}" data-clarity-block="${esc(kp.worked_example.block_id)}" title="Inspect worked example">?</button>
                </div>
-             </details>`
+             </div>`
           : "";
 
         return `
