@@ -244,42 +244,87 @@ export function createAiProxyHandler(openStore, env = process.env, fetchImpl = f
       return new Response(JSON.stringify({ error: "Unknown action" }), { status: 400 });
     }
 
-    const provider = (env.ATHENA_LLM_PROVIDER || "json_generate").toLowerCase();
-    const model = env.ATHENA_LLM_MODEL_FAST || "gemini-2.5-flash";
+    const rawProv = (env.ATHENA_LLM_PROVIDER || "auto").toLowerCase();
+    const apiKey = env.ATHENA_LLM_API_KEY || "";
+    const provider =
+      rawProv === "anthropic" || rawProv === "anthropic_messages" || (rawProv === "auto" && apiKey.startsWith("sk-ant-"))
+        ? "anthropic_messages"
+        : rawProv === "json_generate" || rawProv === "gemini" || (rawProv === "auto" && apiKey.startsWith("AIza"))
+          ? "json_generate"
+          : "openai_chat";
+    const defaultModel =
+      provider === "anthropic_messages"
+        ? "claude-haiku-5-5"
+        : provider === "json_generate"
+          ? "gemini-2.5-flash"
+          : "gpt-5-mini";
+    const model = env.ATHENA_LLM_MODEL_FAST || defaultModel;
     let text = "";
 
     try {
       if (provider === "json_generate") {
         const base = (env.ATHENA_LLM_BASE_URL || "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, "");
-        const resp = await fetchImpl(`${base}/models/${model}:generateContent?key=${env.ATHENA_LLM_API_KEY}`, {
+        const resp = await fetchImpl(`${base}/models/${model}:generateContent`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-            generationConfig: { temperature: 0.2, maxOutputTokens: 800 },
+            generationConfig: { maxOutputTokens: 1500 },
           }),
         });
         if (!resp.ok) throw new Error(`Upstream ${resp.status}`);
         const data = await resp.json();
         text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+      } else if (provider === "anthropic_messages") {
+        const base = (env.ATHENA_LLM_BASE_URL || "https://api.anthropic.com/v1").replace(/\/$/, "");
+        const resp = await fetchImpl(`${base}/messages`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: 1500,
+            system: systemPrompt,
+            messages: [{ role: "user", content: userPrompt }],
+          }),
+        });
+        if (!resp.ok) throw new Error(`Upstream ${resp.status}`);
+        const data = await resp.json();
+        text = (data.content || [])
+          .filter((b) => b && b.type === "text")
+          .map((b) => b.text || "")
+          .join("")
+          .trim();
       } else {
         const base = (env.ATHENA_LLM_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
+        const modernTokens = /^(gpt-5|o1|o3|o4)/i.test(model) || (base.includes("api.openai.com") && !/^gpt-(3\.5|4)/i.test(model));
+        const payload = {
+          model,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+        };
+        if (modernTokens) {
+          payload.max_completion_tokens = 1500;
+        } else {
+          payload.max_tokens = 1500;
+          payload.temperature = 0.2;
+        }
         const resp = await fetchImpl(`${base}/chat/completions`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${env.ATHENA_LLM_API_KEY}`,
+            Authorization: `Bearer ${apiKey}`,
           },
-          body: JSON.stringify({
-            model,
-            temperature: 0.2,
-            max_tokens: 800,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: userPrompt },
-            ],
-          }),
+          body: JSON.stringify(payload),
         });
         if (!resp.ok) throw new Error(`Upstream ${resp.status}`);
         const data = await resp.json();

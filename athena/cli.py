@@ -6,8 +6,9 @@ import argparse
 import os
 from pathlib import Path
 import sys
-from typing import Optional, Sequence
+from typing import Dict, Optional, Sequence
 
+from .ai import OptionalAIAdapter
 from .course import course_trust_signals, lint_course, load_course
 from .server import AthenaApp, create_server
 from .static_export import build_static_site
@@ -23,6 +24,44 @@ def _default_data_dir() -> Path:
     if env_dir:
         return Path(env_dir).expanduser().resolve()
     return (Path.home() / ".local" / "share" / "athena").resolve()
+
+
+def _default_env_file() -> Path:
+    env_path = os.environ.get("ATHENA_ENV_FILE", "").strip()
+    if env_path:
+        return Path(env_path).expanduser().resolve()
+    return (Path.home() / ".config" / "athena" / "app.env").resolve()
+
+
+def load_env_file(path: Path) -> Dict[str, str]:
+    """Parse a simple `KEY=VALUE` env file (strictly out-of-tree; ignores comments/blank lines)."""
+    loaded: Dict[str, str] = {}
+    if not path.is_file():
+        return loaded
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].strip()
+        if "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+            val = val[1:-1]
+        if key:
+            loaded[key] = val
+    return loaded
+
+
+def _merged_runtime_env(env_file: Optional[str]) -> Dict[str, str]:
+    base_file = Path(env_file).expanduser().resolve() if env_file else _default_env_file()
+    merged = load_env_file(base_file)
+    # Explicit process environment variables take precedence over the file.
+    merged.update(os.environ)
+    return merged
 
 
 def _print_trust_warnings(course) -> None:
@@ -64,9 +103,9 @@ def cmd_lint(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
+    env = _merged_runtime_env(args.env_file)
     course_dir = Path(args.course).expanduser().resolve()
-    data_dir = Path(args.data_dir).expanduser().resolve()
-    env = dict(os.environ)
+    data_dir = Path(env.get("ATHENA_DATA_DIR") or args.data_dir).expanduser().resolve()
     if args.disallow_solvers:
         env["ATHENA_ALLOW_SOLVERS"] = "false"
     allow_solvers = (env.get("ATHENA_ALLOW_SOLVERS") or "true").strip().lower() not in ("0", "false", "no", "off")
@@ -79,9 +118,14 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     app = AthenaApp(course_dir=course_dir, data_dir=data_dir, env=env)
     _print_trust_warnings(app.engine.course)
+    providers = [p["name"] for p in app.engine.ai.configured_providers()]
+    ai_label = ",".join(providers) if providers else "offline"
     httpd = create_server(app, host=args.host, port=args.port)
     addr, bound_port = httpd.server_address[:2]
-    print(f"Athena listening on http://{addr}:{bound_port} (course={app.engine.course.course_id}, auth={app.auth_mode})")
+    print(
+        f"Athena listening on http://{addr}:{bound_port} "
+        f"(course={app.engine.course.course_id}, auth={app.auth_mode}, ai={ai_label})"
+    )
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
@@ -90,6 +134,61 @@ def cmd_serve(args: argparse.Namespace) -> int:
         httpd.server_close()
         app.close()
     return 0
+
+
+ENV_TEMPLATE = """# Athena local / server configuration (keep chmod 600, out of Git)
+# Configure one or more optional LLM providers below. Leave blank for 100% offline zero-LLM mode.
+ATHENA_AI_ENABLED=auto
+ATHENA_LLM_PROVIDER=auto
+
+# Option A: OpenAI API (e.g. claimed ChatGPT Pro monthly API credits at platform.openai.com)
+OPENAI_API_KEY=
+OPENAI_MODEL_FAST=gpt-5-mini
+OPENAI_MODEL_PRIMARY=gpt-5.5
+
+# Option B: Anthropic Claude API (e.g. claimed Claude Max/Ultra monthly API credits at console.anthropic.com)
+ANTHROPIC_API_KEY=
+ANTHROPIC_MODEL_FAST=claude-haiku-5-5
+ANTHROPIC_MODEL_PRIMARY=claude-sonnet-5-5
+
+# Option C: Google Gemini API (e.g. claimed Google AI Studio / Cloud monthly API credits)
+GEMINI_API_KEY=
+GEMINI_MODEL_FAST=gemini-2.5-flash
+GEMINI_MODEL_PRIMARY=gemini-2.5-pro
+"""
+
+
+def cmd_check_ai(args: argparse.Namespace) -> int:
+    target_env_file = Path(args.env_file).expanduser().resolve() if args.env_file else _default_env_file()
+    if args.init_env and not target_env_file.exists():
+        target_env_file.parent.mkdir(parents=True, exist_ok=True)
+        old_umask = os.umask(0o077)
+        try:
+            target_env_file.write_text(ENV_TEMPLATE, encoding="utf-8")
+        finally:
+            os.umask(old_umask)
+        os.chmod(target_env_file, 0o600)
+        print(f"Created chmod-600 config template at {target_env_file}")
+
+    env = _merged_runtime_env(str(target_env_file))
+    adapter = OptionalAIAdapter(env)
+    configured = adapter.configured_providers()
+    if not configured:
+        print(f"AI status: OFFLINE (zero API keys configured; checked {target_env_file})")
+        return 0
+
+    print(f"Configured providers ({len(configured)}): " + ", ".join(f"{p['name']} ({p['model_fast']})" for p in configured))
+    if args.no_ping:
+        return 0
+
+    results = adapter.probe_providers()
+    any_failed = False
+    for r in results:
+        status = "OK" if r["ok"] else "FAIL"
+        if not r["ok"]:
+            any_failed = True
+        print(f"  [{status}] {r['provider']} ({r['model_fast']}) — {r['latency_ms']} ms — {r['detail']}")
+    return 1 if any_failed else 0
 
 
 def cmd_init_course(args: argparse.Namespace) -> int:
@@ -206,11 +305,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--course", default=os.environ.get("ATHENA_COURSE_DIR", str(_default_course_dir())))
     p_serve.add_argument("--data-dir", default=str(_default_data_dir()))
     p_serve.add_argument(
+        "--env-file",
+        default="",
+        help="Optional KEY=VALUE config file (defaults to ~/.config/athena/app.env if present)",
+    )
+    p_serve.add_argument(
         "--disallow-solvers",
         action="store_true",
         help="Block executable Python solvers/*.py at runtime for untrusted community courses",
     )
     p_serve.set_defaults(func=cmd_serve)
+
+    p_ai = sub.add_parser("check-ai", help="Verify configured optional AI providers (never prints API keys)")
+    p_ai.add_argument(
+        "--env-file",
+        default="",
+        help="Optional KEY=VALUE config file (defaults to ~/.config/athena/app.env)",
+    )
+    p_ai.add_argument(
+        "--init-env",
+        action="store_true",
+        help="Create a chmod-600 ~/.config/athena/app.env template if it does not exist yet",
+    )
+    p_ai.add_argument("--no-ping", action="store_true", help="Check configured providers without sending a live test request")
+    p_ai.set_defaults(func=cmd_check_ai)
 
     p_init = sub.add_parser("init-course", help="Scaffold a new shareable course pack")
     p_init.add_argument("target_dir")

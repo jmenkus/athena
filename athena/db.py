@@ -42,6 +42,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "daily_xp_goal": 25,
     "theme": "academy",               # "academy" | "cyberpunk" | "y2k" | "vice84"
     "ai_assist_enabled": True,
+    "ai_provider": "auto",            # "auto" | "openai" | "anthropic" | "gemini" | "custom"
     "nerd_hud_enabled": True,
     "fsrs_weights": list(DEFAULT_FSRS5_WEIGHTS),
 }
@@ -220,6 +221,8 @@ class LearnerDB:
             updates["daily_xp_goal"] = max(5, min(300, int(patch["daily_xp_goal"])))
         if "ai_assist_enabled" in patch:
             updates["ai_assist_enabled"] = bool(patch["ai_assist_enabled"])
+        if "ai_provider" in patch and patch["ai_provider"] in {"auto", "openai", "anthropic", "gemini", "custom"}:
+            updates["ai_provider"] = patch["ai_provider"]
         if "nerd_hud_enabled" in patch:
             updates["nerd_hud_enabled"] = bool(patch["nerd_hud_enabled"])
         if "fsrs_weights" in patch:

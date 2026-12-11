@@ -235,6 +235,8 @@ class AthenaEngine:
             "settings": settings,
             "effective_speed": eff_speed,
             "ai_active": self.ai.is_active(settings),
+            "ai_active_provider": self.ai.active_provider_label(settings),
+            "ai_providers": self.ai.configured_providers(),
             "stats": {
                 **xp_info,
                 "daily_xp_goal": int(settings["daily_xp_goal"]),

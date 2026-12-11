@@ -115,8 +115,9 @@
 
     const aiBtn = document.getElementById("toggle-ai");
     aiBtn.classList.toggle("on", Boolean(ov.ai_active));
+    const provTag = ov.ai_active_provider ? ` (${ov.ai_active_provider})` : "";
     aiBtn.textContent = ov.ai_active
-      ? "AI Assist: On"
+      ? `AI Assist: On${provTag}`
       : settings.ai_assist_enabled
         ? "AI: Offline (Zero-LLM)"
         : "AI Assist: Paused";
@@ -381,7 +382,8 @@
       .map((kp) => {
         const active = kp.kp_id === state.activeKpId ? "on" : "";
         const mark = kp.state.status === "mastered" ? "✓ " : "";
-        return `<button type="button" class="pill-toggle ${active}" data-pick-kp="${esc(kp.kp_id)}">${mark}KP ${kp.index}: ${esc(kp.title)}</button>`;
+        const cleanTitle = String(kp.title || "").replace(/`/g, "");
+        return `<button type="button" class="pill-toggle ${active}" data-pick-kp="${esc(kp.kp_id)}">${mark}KP ${kp.index}: ${esc(cleanTitle)}</button>`;
       })
       .join(" ");
 
@@ -764,7 +766,7 @@
       .join("");
 
     const refsHtml = (resp.offline_references || [])
-      .map((r) => `<div class="deep-dive-box"><strong>${esc(r.title)}</strong><p class="mono-meta">${esc(r.excerpt)}</p></div>`)
+      .map((r) => `<div class="deep-dive-box"><strong>${esc(r.title)}</strong><div class="ref-excerpt">${renderMarkdown(r.excerpt)}</div></div>`)
       .join("");
 
     const aiControls = state.overview.ai_active
@@ -815,7 +817,7 @@
       const found = await apiGet(`/api/references/search?q=${encodeURIComponent(q)}`);
       bodyEl.querySelector("#fts-results").innerHTML =
         (found.results || [])
-          .map((r) => `<div class="deep-dive-box"><strong>${esc(r.title)}</strong><p class="mono-meta">${esc(r.excerpt)}</p></div>`)
+          .map((r) => `<div class="deep-dive-box"><strong>${esc(r.title)}</strong><div class="ref-excerpt">${renderMarkdown(r.excerpt)}</div></div>`)
           .join("") || `<p class="mono-meta">No matching offline passages.</p>`;
     });
 
@@ -925,6 +927,18 @@
               <option value="strict_mastery" ${s.unlock_policy === "strict_mastery" ? "selected" : ""}>Strict Prerequisite Mastery</option>
               <option value="free_navigation" ${s.unlock_policy === "free_navigation" ? "selected" : ""}>Free Navigation (Unlock All Ready Topics)</option>
             </select>
+            <label class="mono-meta" style="display:block;margin-top:0.6rem">Optional AI Provider Routing</label>
+            <select id="inp-ai-provider">
+              <option value="auto" ${(s.ai_provider || "auto") === "auto" ? "selected" : ""}>Auto / Failover (${
+                (state.overview.ai_providers || []).map((p) => p.name).join(" → ") || "none configured"
+              })</option>
+              ${(state.overview.ai_providers || [])
+                .map(
+                  (p) =>
+                    `<option value="${esc(p.name)}" ${s.ai_provider === p.name ? "selected" : ""}>${esc(p.name)} (${esc(p.model_fast)})</option>`
+                )
+                .join("")}
+            </select>
           </div>
           <div>
             <label class="mono-meta">FIRe Implicit Credit Multiplier (${s.fire_multiplier}x)</label>
@@ -992,6 +1006,7 @@
         desired_retention: Number(rSlider.value),
         mastery_gate_points: Number(container.querySelector("#inp-gate").value),
         unlock_policy: container.querySelector("#inp-policy").value,
+        ai_provider: container.querySelector("#inp-ai-provider").value,
         fire_multiplier: Number(container.querySelector("#inp-fire").value),
         initial_stability_scale: Number(container.querySelector("#inp-s0").value),
       });

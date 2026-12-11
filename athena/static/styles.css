@@ -142,11 +142,17 @@ body {
 
 .subnav {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.25rem;
   padding: 0 1.4rem;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border-hairline);
-  overflow-x: auto;
+}
+
+.ref-excerpt {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  margin-top: 0.25rem;
 }
 
 .tab-btn {
