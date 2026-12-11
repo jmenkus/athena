@@ -19,7 +19,7 @@ class TestStaticBuildAndEdgeHandlers(unittest.TestCase):
             out_dir = Path(tmp) / "dist"
             summary = build_static_site(RATES_DIR, out_dir, solver_variants=12)
             self.assertEqual(summary["course_id"], "interest-rate-markets")
-            self.assertEqual(summary["kps"], 25)
+            self.assertEqual(summary["kps"], 34)
 
             for fname in ("index.html", "styles.css", "math.js", "local-engine.js", "app.js", "course-pack.json"):
                 self.assertTrue((out_dir / fname).is_file(), f"Missing {fname} in static bundle")

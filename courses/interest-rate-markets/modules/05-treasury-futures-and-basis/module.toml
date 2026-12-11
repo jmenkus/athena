@@ -1,0 +1,5 @@
+id = "05-treasury-futures-and-basis"
+order = 5
+title = "Module 5: Treasury Note/Bond Futures, CTD & The Bond Basis"
+summary = "Deliverable baskets & 6% Conversion Factors, Gross/Net Basis (BNOC) & Implied Repo Rate (IRR), Cheapest-to-Deliver (CTD) yield/duration crossover, and embedded delivery options."
+optional = false

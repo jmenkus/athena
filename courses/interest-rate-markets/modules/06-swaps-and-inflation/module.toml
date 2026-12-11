@@ -1,0 +1,5 @@
+id = "06-swaps-and-inflation"
+order = 6
+title = "Module 6: Interest Rate Swaps, Multi-Curve OIS & Inflation"
+summary = "SOFR OIS vanilla swaps & dual-curve bootstrapping, swap spreads & invoice spreads, cash inflation-linked bonds (TIPS) & seasonality, and ZCIS/YoY inflation swaps."
+optional = false

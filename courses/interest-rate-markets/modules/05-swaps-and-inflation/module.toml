@@ -1,5 +1,0 @@
-id = "05-swaps-and-inflation"
-order = 5
-title = "Module 5: Interest Rate Swaps, Multi-Curve OIS & Inflation Markets"
-summary = "Vanilla SOFR OIS swaps & dual-curve discounting, negative long-end swap spreads, cash TIPS & indexation lag, and Zero-Coupon / YoY inflation swaps."
-optional = false

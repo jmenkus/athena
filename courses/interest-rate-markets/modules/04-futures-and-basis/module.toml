@@ -1,5 +1,0 @@
-id = "04-futures-and-basis"
-order = 4
-title = "Module 4: Short-Term Rate Futures, Treasury Futures & The Bond Basis"
-summary = "1M/3M SOFR futures & convexity bias, Treasury futures conversion factors, gross/net bond basis, implied repo, cheapest-to-deliver switches, and delivery options."
-optional = false

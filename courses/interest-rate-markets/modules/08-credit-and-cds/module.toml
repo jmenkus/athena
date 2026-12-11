@@ -1,0 +1,5 @@
+id = "08-credit-and-cds"
+order = 8
+title = "Module 8: Commercial Paper, Corporate Bonds & Credit Default Swaps"
+summary = "Commercial Paper (CP/ABCP) & prime money-market spreads, IG/HY corporate bonds, Z-spread vs. OAS & Treasury rate-locking, and CDS hazard curves & CDS-bond basis."
+optional = false

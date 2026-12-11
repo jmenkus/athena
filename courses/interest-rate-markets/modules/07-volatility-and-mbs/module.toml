@@ -1,0 +1,5 @@
+id = "07-volatility-and-mbs"
+order = 7
+title = "Module 7: Rate Volatility, Caps/Floors, Swaptions, CMS & Embedded Options"
+summary = "Normal (Bachelier bps) vs. Black-76 & SABR smile, caps/floors & STIR mid-curves, swaptions & the 3D vol cube, CMS replication, callable OAS, and Agency MBS negative convexity."
+optional = false

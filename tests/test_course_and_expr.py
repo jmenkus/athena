@@ -41,13 +41,13 @@ class TestCourseAndExpressions(unittest.TestCase):
         self.assertEqual(errors, [], f"Course linter failed: {errors}")
 
         course = load_course(RATES_DIR)
-        self.assertEqual(len(course.modules), 9)
-        self.assertEqual(len(course.topics_by_id), 36)
+        self.assertEqual(len(course.modules), 10)
+        self.assertEqual(len(course.topics_by_id), 38)
         ready = [t for t in course.topics_by_id.values() if t.status == "ready"]
         planned = [t for t in course.topics_by_id.values() if t.status == "planned"]
-        self.assertEqual(len(ready), 8)
-        self.assertEqual(len(planned), 28)
-        self.assertEqual(len(course.kps_by_id), 25)
+        self.assertEqual(len(ready), 11)
+        self.assertEqual(len(planned), 27)
+        self.assertEqual(len(course.kps_by_id), 34)
 
     def test_deterministic_grading_and_trap_detection(self):
         course = load_course(RATES_DIR)
