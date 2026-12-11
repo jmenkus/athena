@@ -486,7 +486,7 @@
 
     const optionalHtml = optionalModules.length
       ? `<details class="optional-drawer">
-           <summary>Optional Enrichment &amp; Market History (${optionalModules.reduce((a, m) => a + m.topics.length, 0)} background lessons — does not block core milestones)</summary>
+           <summary>Optional Enrichment — ${esc(stripModulePrefix(optionalModules[0].title))} (${optionalModules.reduce((a, m) => a + m.topics.length, 0)} background lessons — does not block core milestones)</summary>
            ${optionalModules
              .map(
                (mod) => `

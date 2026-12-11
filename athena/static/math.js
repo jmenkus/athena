@@ -6,11 +6,20 @@
     alpha: "\u03b1", beta: "\u03b2", gamma: "\u03b3", delta: "\u03b4",
     Delta: "\u0394", sigma: "\u03c3", Sigma: "\u03a3", lambda: "\u03bb",
     tau: "\u03c4", rho: "\u03c1", nu: "\u03bd", pi: "\u03c0",
+    phi: "\u03c6", varphi: "\u03c6", epsilon: "\u03b5", varepsilon: "\u03b5", mu: "\u03bc",
     partial: "\u2202", infty: "\u221e", cdot: "\u00b7", times: "\u00d7",
+    oplus: "\u2295", equiv: "\u2261", perp: "\u22a5", parallel: "\u2225",
+    dots: "\u2026", ldots: "\u2026", cdots: "\u22ef",
     pm: "\u00b1", mp: "\u2213", approx: "\u2248", le: "\u2264", leq: "\u2264",
     ge: "\u2265", geq: "\u2265", neq: "\u2260", ne: "\u2260",
-    to: "\u2192", rightarrow: "\u2192", implies: "\u21d2", leadsto: "\u21dd",
-    sum: "\u2211", prod: "\u220f", int: "\u222b", in: "\u2208"
+    to: "\u2192", rightarrow: "\u2192", leftarrow: "\u2190", gets: "\u2190",
+    implies: "\u21d2", iff: "\u27fa", leadsto: "\u21dd",
+    sum: "\u2211", prod: "\u220f", int: "\u222b", in: "\u2208",
+    subset: "\u2282", forall: "\u2200", lfloor: "\u230a", rfloor: "\u230b"
+  };
+
+  const BLACKBOARD = {
+    Z: "\u2124", F: "\ud835\udd3d", R: "\u211d", N: "\u2115", Q: "\u211a", E: "\ud835\udd3c"
   };
 
   function esc(str) {
@@ -86,15 +95,79 @@
             const mark = cmd === "hat" ? "^" : cmd === "bar" ? "\u00af" : "~";
             atom = `<mover><mrow>${parseLatexNodes(inner)}</mrow><mo>${mark}</mo></mover>`;
             i = n1;
+          } else if (cmd === "bmod") {
+            atom = "<mspace width='0.26em'/><mo>mod</mo><mspace width='0.26em'/>";
+          } else if (cmd === "pmod") {
+            const [modArg, n1] = readGroup(src, i);
+            atom = `<mspace width='0.45em'/><mrow><mo>(</mo><mo>mod</mo><mspace width='0.22em'/>${parseLatexNodes(modArg)}<mo>)</mo></mrow>`;
+            i = n1;
+          } else if (cmd === "mathbb") {
+            const [bb, n1] = readGroup(src, i);
+            const t = bb.trim();
+            atom = `<mi>${BLACKBOARD[t] || esc(t)}</mi>`;
+            i = n1;
+          } else if (cmd === "mathcal" || cmd === "operatorname") {
+            const [cal, n1] = readGroup(src, i);
+            atom = `<mi>${esc(cal.trim())}</mi>`;
+            i = n1;
+          } else if (cmd === "gcd" || cmd === "Pr" || cmd === "log" || cmd === "min" || cmd === "max") {
+            atom = `<mo>${cmd}</mo>`;
+          } else if (cmd === "underbrace") {
+            const [ubBase, n1] = readGroup(src, i);
+            let n2 = n1;
+            while (n2 < src.length && src[n2] === " ") n2++;
+            if (src[n2] === "_") {
+              const [ubSub, n3] = readGroup(src, n2 + 1);
+              atom = `<munder><munder><mrow>${parseLatexNodes(ubBase)}</mrow><mo>\u23df</mo></munder><mrow>${parseLatexNodes(ubSub)}</mrow></munder>`;
+              i = n3;
+            } else {
+              atom = `<munder><mrow>${parseLatexNodes(ubBase)}</mrow><mo>\u23df</mo></munder>`;
+              i = n2;
+            }
+          } else if (cmd === "begin") {
+            const [envName, n1] = readGroup(src, i);
+            const endTag = `\\end{${envName}}`;
+            const endIdx = src.indexOf(endTag, n1);
+            if (endIdx !== -1 && envName === "cases") {
+              const body = src.slice(n1, endIdx);
+              const rows = body
+                .split(/\\\\/)
+                .map((r) => r.trim())
+                .filter(Boolean)
+                .map((rowStr) => {
+                  const cols = rowStr.split("&").map((c) => `<mtd><mrow>${parseLatexNodes(c.trim())}</mrow></mtd>`).join("");
+                  return `<mtr>${cols}</mtr>`;
+                })
+                .join("");
+              atom = `<mrow><mo>{</mo><mtable columnalign="left">${rows}</mtable></mrow>`;
+              i = endIdx + endTag.length;
+            } else {
+              i = n1;
+            }
           } else if (cmd === "frac") {
             const [num, n1] = readGroup(src, i);
             const [den, n2] = readGroup(src, n1);
             atom = `<mfrac><mrow>${parseLatexNodes(num)}</mrow><mrow>${parseLatexNodes(den)}</mrow></mfrac>`;
             i = n2;
           } else if (cmd === "sqrt") {
-            const [rad, n1] = readGroup(src, i);
-            atom = `<msqrt><mrow>${parseLatexNodes(rad)}</mrow></msqrt>`;
-            i = n1;
+            while (i < src.length && src[i] === " ") i++;
+            if (src[i] === "[") {
+              const closeBr = src.indexOf("]", i + 1);
+              if (closeBr !== -1) {
+                const deg = src.slice(i + 1, closeBr);
+                const [rad, n1] = readGroup(src, closeBr + 1);
+                atom = `<mroot><mrow>${parseLatexNodes(rad)}</mrow><mrow>${parseLatexNodes(deg)}</mrow></mroot>`;
+                i = n1;
+              } else {
+                const [rad, n1] = readGroup(src, i);
+                atom = `<msqrt><mrow>${parseLatexNodes(rad)}</mrow></msqrt>`;
+                i = n1;
+              }
+            } else {
+              const [rad, n1] = readGroup(src, i);
+              atom = `<msqrt><mrow>${parseLatexNodes(rad)}</mrow></msqrt>`;
+              i = n1;
+            }
           } else if (cmd === "text" || cmd === "mathrm" || cmd === "mathbf") {
             const [txt, n1] = readGroup(src, i);
             atom = `<mtext>${esc(txt)}</mtext>`;
