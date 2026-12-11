@@ -95,6 +95,15 @@
             const mark = cmd === "hat" ? "^" : cmd === "bar" ? "\u00af" : "~";
             atom = `<mover><mrow>${parseLatexNodes(inner)}</mrow><mo>${mark}</mo></mover>`;
             i = n1;
+          } else if (cmd === "xrightarrow") {
+            const [label, n1] = readGroup(src, i);
+            atom = `<mover><mo stretchy="true">\u27f6</mo><mrow>${parseLatexNodes(label)}</mrow></mover>`;
+            i = n1;
+          } else if (cmd === "overset") {
+            const [topExpr, n1] = readGroup(src, i);
+            const [baseExpr, n2] = readGroup(src, n1);
+            atom = `<mover><mrow>${parseLatexNodes(baseExpr)}</mrow><mrow>${parseLatexNodes(topExpr)}</mrow></mover>`;
+            i = n2;
           } else if (cmd === "bmod") {
             atom = "<mspace width='0.26em'/><mo>mod</mo><mspace width='0.26em'/>";
           } else if (cmd === "pmod") {
