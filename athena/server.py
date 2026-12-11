@@ -333,8 +333,9 @@ def create_server(app: AthenaApp, host: str = "127.0.0.1", port: int = 8444) -> 
                     resp = app.engine.handle_clarity_request(
                         kp_id=str(body.get("kp_id", "")),
                         block_id=str(body.get("block_id", "")),
-                        intent=str(body.get("intent", "intuition")),
+                        intent=str(body.get("intent", "why")),
                         unclear_flag=bool(body.get("unclear_flag", False)),
+                        selected_text=str(body.get("selected_text", "")),
                         question=str(body.get("question", "")),
                         active_exercise=bool(body.get("active_exercise", False)),
                     )
@@ -354,10 +355,14 @@ def create_server(app: AthenaApp, host: str = "127.0.0.1", port: int = 8444) -> 
                         return
                     triage = next(
                         (t for t in app.db.get_triage_queue(app.engine.course.course_id) if t["kp_id"] == kp_id),
-                        {"hot_blocks": []},
+                        {"hot_blocks": [], "why_highlights": []},
                     )
                     res = app.engine.ai.draft_lesson_upgrade(
-                        app.engine.course, kp, triage.get("hot_blocks", []), app.db.get_settings()
+                        app.engine.course,
+                        kp,
+                        triage.get("hot_blocks", []),
+                        app.db.get_settings(),
+                        why_highlights=triage.get("why_highlights", []),
                     )
                     self._send_json(HTTPStatus.OK, res)
                     return

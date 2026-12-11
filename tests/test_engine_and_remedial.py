@@ -130,6 +130,24 @@ class TestEngineAndRemediation(unittest.TestCase):
         triage = self.db.get_triage_queue(self.course.course_id)
         self.assertTrue(any(item["kp_id"] == "1.4.kp1" for item in triage))
 
+    def test_highlight_to_ask_why_offline_fts5_and_triage_preemption_telemetry(self):
+        for _ in range(3):
+            resp = self.engine.handle_clarity_request(
+                kp_id="1.1.kp2",
+                block_id="1.1.kp2.exp-why-day-counts",
+                intent="why",
+                selected_text="ACT/360 money markets",
+                question="",
+            )
+        self.assertEqual(resp["block_why_count"], 3)
+        self.assertEqual(resp["selected_text"], "ACT/360 money markets")
+        self.assertTrue(len(resp["offline_references"]) >= 1)
+
+        triage = self.db.get_triage_queue(self.course.course_id)
+        kp112 = next((item for item in triage if item["kp_id"] == "1.1.kp2"), None)
+        self.assertIsNotNone(kp112)
+        self.assertIn("ACT/360 money markets", kp112["why_highlights"])
+
     def test_auto_learning_rate_ratchet_trajectory_and_next_item_cta(self):
         ov0 = self.engine.get_dag_overview()
         # Default mode is auto-adjust, starting calmly at 1x scaffolding.

@@ -1029,6 +1029,7 @@ class AthenaEngine:
         block_id: str,
         intent: str,
         unclear_flag: bool = False,
+        selected_text: str = "",
         question: str = "",
         active_exercise: bool = False,
     ) -> Dict[str, Any]:
@@ -1037,6 +1038,7 @@ class AthenaEngine:
             raise KeyError(f"Unknown KP {kp_id!r}")
         all_blocks = list(kp.blocks) + ([kp.worked_example] if kp.worked_example else [])
         block = next((b for b in all_blocks if b.block_id == block_id), all_blocks[0])
+        clean_sel = str(selected_text or "").strip()[:300]
 
         settings = self.db.get_settings()
         states = self.db.get_all_kp_states(self.course.course_id)
@@ -1047,31 +1049,44 @@ class AthenaEngine:
         ]
 
         ai_resp = {"available": False, "answer": ""}
-        if intent != "flag_unclear" and self.ai.is_active(settings):
+        if intent not in ("inspect", "flag_unclear") and self.ai.is_active(settings):
             ai_resp = self.ai.explain_block(
-                self.course, kp, block, intent, question, mastered_titles, active_exercise, settings
+                self.course,
+                kp,
+                block,
+                intent,
+                question,
+                mastered_titles,
+                active_exercise,
+                settings,
+                selected_text=clean_sel,
             )
 
-        blk_cnt, kp_cnt = self.db.record_clarity_event(
+        blk_cnt, kp_cnt, why_cnt = self.db.record_clarity_event(
             self.course.course_id,
             kp_id,
             block.block_id,
             intent,
             unclear_flag=unclear_flag,
+            selected_text=clean_sel,
             question_text=question,
             ai_answer=ai_resp.get("answer", ""),
         )
 
-        # Trigger curriculum rewrite triage when unclear flags reach threshold!
+        # Trigger curriculum rewrite triage when unclear flags or repeated 'Why?' highlights reach threshold!
         row = states.get(kp_id, {})
         was_flagged = bool(row.get("needs_rewrite", 0))
-        if blk_cnt >= 3 or kp_cnt >= 5:
-            reason = f"Clarity threshold exceeded on {block.block_id} ({blk_cnt} flags)"
+        if blk_cnt >= 3 or kp_cnt >= 5 or why_cnt >= 3:
+            reason = (
+                f"Repeated 'Why?' highlights on {block.block_id} ({why_cnt}x) — preempt motivation in prose"
+                if why_cnt >= 3 and blk_cnt < 3
+                else f"Clarity threshold exceeded on {block.block_id} ({blk_cnt} flags)"
+            )
             self.db.save_kp_state(self.course.course_id, kp_id, {"needs_rewrite": 1, "rewrite_reason": reason})
             if not was_flagged:
                 self._emit_webhook("kp.needs_rewrite", {"course_id": self.course.course_id, "kp_id": kp_id, "reason": reason})
 
-        search_q = question.strip() or kp.title
+        search_q = question.strip() or clean_sel or kp.title
         offline_refs = self.db.search_references(self.course.course_id, search_q, limit=4)
         offline_deep_dives = [
             {"block_id": b.block_id, "title": b.title, "markdown": b.markdown}
@@ -1082,8 +1097,10 @@ class AthenaEngine:
         return {
             "kp_id": kp_id,
             "block_id": block.block_id,
+            "selected_text": clean_sel,
             "block_unclear_count": blk_cnt,
             "kp_unclear_count": kp_cnt,
+            "block_why_count": why_cnt,
             "offline_deep_dives": offline_deep_dives,
             "offline_references": offline_refs,
             "ai": ai_resp,

@@ -828,6 +828,62 @@ textarea {
   border-radius: var(--radius);
 }
 
+/* Highlight-to-Ask "Why?" Floating Selection Toolbar */
+.selection-popover {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  background: var(--bg-panel);
+  border: 1.5px solid var(--ink-primary);
+  border-radius: 6px;
+  padding: 0.32rem 0.42rem;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+  max-width: min(430px, 94vw);
+}
+
+.selection-popover[hidden] {
+  display: none !important;
+}
+
+.sel-why-btn {
+  font-weight: 700;
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  white-space: nowrap;
+}
+
+.sel-ask-form {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+}
+
+.sel-ask-form input[type="text"] {
+  width: 215px;
+  max-width: 52vw;
+  font-family: var(--font-prose);
+  font-size: 0.82rem;
+  padding: 0.25rem 0.48rem;
+}
+
+.highlight-quote-chip {
+  background: var(--accent-soft);
+  border-left: 3px solid var(--accent-primary);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 0.55rem 0.8rem;
+  margin-bottom: 0.8rem;
+}
+
+.highlight-quote-chip blockquote {
+  margin: 0.15rem 0 0;
+  font-size: 0.88rem;
+  font-style: italic;
+  color: var(--ink-primary);
+}
+
 /* Clarity Drawer */
 .clarity-drawer {
   position: fixed;

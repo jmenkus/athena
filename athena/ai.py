@@ -380,6 +380,8 @@ class OptionalAIAdapter:
         mastered_prereq_titles: Sequence[str],
         active_exercise: bool,
         settings: Mapping[str, Any],
+        *,
+        selected_text: str = "",
     ) -> Dict[str, Any]:
         if not self.is_active(settings):
             return {"available": False, "answer": ""}
@@ -391,19 +393,37 @@ class OptionalAIAdapter:
             if active_exercise
             else "Provide a concise, high-clarity explanation in Markdown with LaTeX ($...$)."
         )
+        clean_sel = str(selected_text or "").strip()[:300]
+        clean_q = str(question or "").strip()
+        is_why = intent == "why" or (not clean_q and bool(clean_sel))
+        why_directive = (
+            "\nFOCUS ON 'WHY': Never merely restate a definition as a brute fact. Explain the underlying causal mechanism, "
+            "first-principles derivation, arbitrage/incentive/physical constraint, or historical problem that forces this to be true so it sticks effortlessly in memory."
+            if is_why
+            else ""
+        )
         known = ", ".join(mastered_prereq_titles[:15]) or "foundational arithmetic only"
         hint = f"\nAuthor pedagogical hint: {block.ai_hint}" if block.ai_hint else ""
 
         sys_prompt = (
-            f"{persona}\n{spoiler_rule}\n"
+            f"{persona}\n{spoiler_rule}{why_directive}\n"
             f"Mastered prerequisites available to reference: {known}.\n"
             f"Guardrails:\n{guardrails}{hint}"
+        )
+        sel_line = f'Highlighted Excerpt: "{clean_sel}"\n' if clean_sel else ""
+        default_q = (
+            f'Why is "{clean_sel}" true / why is it designed this way? Motivate the underlying mechanism and intuition.'
+            if clean_sel and is_why
+            else "Why is this true, and what underlying mechanism or first-principles intuition motivates it?"
+            if is_why
+            else "Explain this block clearly."
         )
         user_prompt = (
             f"Knowledge Point: {kp.kp_id} — {kp.title}\n"
             f"Target Block ({block.block_id}):\n{block.markdown}\n\n"
-            f"Requested Mode: {intent}\n"
-            f"Learner Question: {question or 'Explain this block clearly.'}"
+            f"{sel_line}"
+            f"Requested Mode: {'why' if is_why else intent}\n"
+            f"Learner Question: {clean_q or default_q}"
         )
         text = self._complete(sys_prompt, user_prompt, settings=settings, use_primary=False)
         if not text:
@@ -478,18 +498,26 @@ class OptionalAIAdapter:
         kp: KnowledgePoint,
         hot_blocks: Sequence[Mapping[str, Any]],
         settings: Mapping[str, Any],
+        *,
+        why_highlights: Sequence[str] = (),
     ) -> Dict[str, Any]:
         if not self.is_active(settings):
             return {"available": False, "proposal_markdown": ""}
         current_md = "\n\n".join(f"[{b.block_id}]\n{b.markdown}" for b in kp.blocks)
         hot_summary = ", ".join(f"{b['block_id']} ({b['unclear_count']} flags)" for b in hot_blocks) or "general KP lapses"
+        why_note = (
+            "\nExcerpts learners highlighted asking 'Why?': " + "; ".join(f'"{h}"' for h in why_highlights[:6])
+            if why_highlights
+            else ""
+        )
         sys_prompt = (
-            "Propose a cleaner, better-scaffolded revision of the Knowledge Point exposition in Markdown/LaTeX. "
-            "Preserve existing block IDs and add a clearer intermediate step before the exercises."
+            "Propose a cleaner, intuition-first revision of the Knowledge Point exposition in Markdown/LaTeX. "
+            "Preemptively motivate WHY every formula or convention exists before stating it, preserve existing block IDs, "
+            "and avoid unmotivated facts."
         )
         user_prompt = (
             f"Course: {course.title}\nKP: {kp.kp_id} — {kp.title}\n"
-            f"High-friction blocks: {hot_summary}\n\nCurrent Blocks:\n{current_md}"
+            f"High-friction blocks: {hot_summary}{why_note}\n\nCurrent Blocks:\n{current_md}"
         )
         proposal = self._complete(sys_prompt, user_prompt, settings=settings, use_primary=True)
         if not proposal:

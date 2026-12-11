@@ -19,6 +19,7 @@
     rubricRevealed: false,
     lastResult: null,
     milestoneChallenge: null, // { milestoneNum, title, queue: [{topic_id, top_kp_id, title}], index }
+    activeSelection: null, // { kpId, blockId, text }
   };
 
   const isStaticBundle = document.documentElement.getAttribute("data-runtime") === "static";
@@ -158,7 +159,13 @@
     }
   }
 
+  function hideSelectionPopover() {
+    const pop = document.getElementById("selection-popover");
+    if (pop) pop.hidden = true;
+  }
+
   function switchView(viewName) {
+    hideSelectionPopover();
     state.activeView = viewName;
     document.querySelectorAll(".tab-btn").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-view") === viewName);
@@ -712,9 +719,9 @@
                   ? `<div class="deep-dive-box"><div class="kicker">${esc(b.title || "Deep Dive")}</div>${renderMarkdown(b.markdown)}</div>`
                   : renderMarkdown(b.markdown);
             return `
-              <div class="content-block">
+              <div class="content-block" data-kp-id="${esc(kp.kp_id)}" data-block-id="${esc(b.block_id)}">
                 ${inner}
-                <button type="button" class="clarity-btn ${flagCls}" data-clarity-kp="${esc(kp.kp_id)}" data-clarity-block="${esc(b.block_id)}" title="Open clarity, references, or flag unclear">${esc(label)}</button>
+                <button type="button" class="clarity-btn ${flagCls}" data-clarity-kp="${esc(kp.kp_id)}" data-clarity-block="${esc(b.block_id)}" title="Open clarity, references, or ask Why">${esc(label)}</button>
               </div>`;
           })
           .join("");
@@ -722,9 +729,9 @@
         const weHtml = kp.worked_example
           ? `<div class="worked-example-box">
                <div class="kicker">Worked Example</div>
-               <div class="content-block" style="margin-bottom:0">
+               <div class="content-block" data-kp-id="${esc(kp.kp_id)}" data-block-id="${esc(kp.worked_example.block_id)}" style="margin-bottom:0">
                  ${renderMarkdown(kp.worked_example.markdown)}
-                 <button type="button" class="clarity-btn" data-clarity-kp="${esc(kp.kp_id)}" data-clarity-block="${esc(kp.worked_example.block_id)}" title="Inspect worked example">?</button>
+                 <button type="button" class="clarity-btn" data-clarity-kp="${esc(kp.kp_id)}" data-clarity-block="${esc(kp.worked_example.block_id)}" title="Inspect worked example or ask Why">?</button>
                </div>
              </div>`
           : "";
@@ -937,7 +944,7 @@
             : "Mastery Practice";
 
     slot.innerHTML = `
-      <div class="drill-card">
+      <div class="drill-card" data-kp-id="${esc(ex.kp_id)}" data-block-id="${esc(ex.kp_id)}">
         <div class="kicker">${esc(modeTag)} · ${esc(ex.kp_id)} (${esc(ex.difficulty_tier)})</div>
         <div style="margin-top:0.4rem">${renderMarkdown(ex.prompt)}</div>
         ${state.lastResult ? resultHtml : controlsHtml}
@@ -1087,23 +1094,40 @@
   }
 
   // -------------------------------------------------------------------------
-  // Offline + Optional AI Block Clarity Drawer (`?`)
+  // Offline + Optional AI Block Clarity Drawer (`?`) & Highlight-to-Ask `Why?`
   // -------------------------------------------------------------------------
 
-  async function openClarityDrawer(kpId, blockId) {
+  async function openClarityDrawer(kpId, blockId, opts = {}) {
+    const selectedText = String(opts.selectedText || "").trim();
+    const autoIntent = String(opts.autoIntent || "").trim();
+    const autoQuestion = String(opts.autoQuestion || "").trim();
+
     const drawer = document.getElementById("clarity-drawer");
     const bodyEl = document.getElementById("drawer-body");
     document.getElementById("drawer-block-id").textContent = `${kpId} :: ${blockId}`;
     drawer.hidden = false;
     state.usedAssistance = state.lastResult === null;
 
+    if (autoIntent) {
+      bodyEl.innerHTML = `<p class="mono-meta">Looking up "${esc(selectedText.slice(0, 80))}"…</p>`;
+    }
+
     const resp = await apiPost("/api/clarity", {
       kp_id: kpId,
       block_id: blockId,
-      intent: "inspect",
+      intent: autoIntent || "inspect",
+      selected_text: selectedText,
+      question: autoQuestion,
       unclear_flag: false,
       active_exercise: state.lastResult === null,
     });
+
+    const quoteBanner = selectedText
+      ? `<div class="highlight-quote-chip">
+           <div class="kicker">Highlighted Selection</div>
+           <blockquote>&ldquo;${esc(selectedText)}&rdquo;</blockquote>
+         </div>`
+      : "";
 
     const prereqCards = ((state.currentTopic && state.currentTopic.prerequisite_cards) || [])
       .map(
@@ -1124,43 +1148,55 @@
       .map((r) => `<div class="deep-dive-box"><strong>${esc(r.title)}</strong><div class="ref-excerpt">${renderMarkdown(r.excerpt)}</div></div>`)
       .join("");
 
+    const initialAiHtml =
+      resp.ai && resp.ai.available
+        ? `<div class="deep-dive-box">${renderMarkdown(resp.ai.answer)}</div>`
+        : autoIntent && state.overview.ai_active
+          ? `<p class="mono-meta">AI endpoint unavailable; showing offline notes and FTS5 passages below.</p>`
+          : "";
+
     const aiControls = state.overview.ai_active
       ? `<div class="panel-card" style="padding:0.85rem">
-           <div class="kicker">Optional Socratic AI Tutor</div>
+           <div class="kicker">Optional Socratic AI Tutor (Default: Why?)</div>
            <p class="mono-meta" style="margin:0 0 0.5rem">Security note: course text &amp; hints are passed into model prompts. Keep AI off on unreviewed community courses.</p>
            <div style="display:flex;flex-wrap:wrap;gap:0.35rem;margin-bottom:0.5rem">
+             <button class="btn small" data-ai-intent="why">Why?</button>
              <button class="btn secondary small" data-ai-intent="intuition">Plain Intuition</button>
-             <button class="btn secondary small" data-ai-intent="derivation">Math Derivation</button>
-             <button class="btn secondary small" data-ai-intent="desk_example">Market Example</button>
+             <button class="btn secondary small" data-ai-intent="derivation">Derivation</button>
+             <button class="btn secondary small" data-ai-intent="desk_example">Concrete Example</button>
            </div>
-           <div class="input-row" style="margin-top:0.4rem">
-             <input id="ai-q" type="text" placeholder="Ask a specific question…" />
-             <button class="btn small" id="ai-ask-btn">Ask</button>
-           </div>
-           <div id="ai-reply-slot" style="margin-top:0.65rem"></div>
+           <form id="drawer-ai-form" class="input-row" style="margin-top:0.4rem">
+             <input id="ai-q" type="text" value="${esc(autoQuestion)}" placeholder="Ask a question (leave blank for 'Why?')…" />
+             <button type="submit" class="btn small" id="ai-ask-btn">Ask</button>
+           </form>
+           <div id="ai-reply-slot" style="margin-top:0.65rem">${initialAiHtml}</div>
          </div>`
-      : `<p class="mono-meta">Offline Core Mode active: showing pre-authored notes, prerequisite cards, and local FTS5 reference search.</p>`;
+      : `<p class="mono-meta">Offline Core Mode active: tip — highlight any phrase or equation in a lesson to search local references or flag where prose should preemptively explain &ldquo;Why&rdquo;.</p>`;
+
+    const flagBtnLabel = selectedText ? 'Flag: Material Should Say "Why" (+1)' : "Flag Block Unclear (+1)";
 
     bodyEl.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem">
-        <span class="mono-meta">Unclear flags on block: <strong id="blk-flag-cnt">${resp.block_unclear_count}</strong></span>
-        <button class="btn secondary small" id="btn-flag-unclear">Flag Block Unclear (+1)</button>
+      ${quoteBanner}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.85rem">
+        <span class="mono-meta">Unclear flags: <strong id="blk-flag-cnt">${resp.block_unclear_count}</strong></span>
+        <button class="btn secondary small" id="btn-flag-unclear">${flagBtnLabel}</button>
       </div>
       ${aiControls}
       ${deepDives ? `<div class="kicker" style="margin-top:0.9rem">Author Deep-Dive Notes</div>${deepDives}` : ""}
       ${prereqCards ? `<div class="kicker" style="margin-top:0.9rem">Prerequisite Quick-Peek</div>${prereqCards}` : ""}
       <div class="kicker" style="margin-top:0.9rem">Offline FTS5 Reference Search</div>
       <div class="input-row" style="margin-top:0.3rem;margin-bottom:0.6rem">
-        <input id="fts-input" type="text" placeholder="Search conventions, accrued, repo, 32nds…" />
+        <input id="fts-input" type="text" value="${esc(selectedText)}" placeholder="Search conventions, definitions, formulas…" />
         <button class="btn secondary small" id="fts-btn">Search</button>
       </div>
-      <div id="fts-results">${refsHtml}</div>`;
+      <div id="fts-results">${refsHtml || '<p class="mono-meta">No matching offline passages.</p>'}</div>`;
 
     bodyEl.querySelector("#btn-flag-unclear").addEventListener("click", async () => {
       const r2 = await apiPost("/api/clarity", {
         kp_id: kpId,
         block_id: blockId,
-        intent: "flag_unclear",
+        intent: selectedText ? "why" : "flag_unclear",
+        selected_text: selectedText,
         unclear_flag: true,
       });
       bodyEl.querySelector("#blk-flag-cnt").textContent = String(r2.block_unclear_count);
@@ -1177,25 +1213,29 @@
     });
 
     bodyEl.querySelectorAll("[data-ai-intent]").forEach((btn) => {
-      btn.addEventListener("click", () => askAiBlock(kpId, blockId, btn.getAttribute("data-ai-intent"), ""));
+      btn.addEventListener("click", () =>
+        askAiBlock(kpId, blockId, btn.getAttribute("data-ai-intent"), "", selectedText)
+      );
     });
-    const askBtn = bodyEl.querySelector("#ai-ask-btn");
-    if (askBtn) {
-      askBtn.addEventListener("click", () => {
-        const q = bodyEl.querySelector("#ai-q").value;
-        askAiBlock(kpId, blockId, "custom", q);
+    const aiForm = bodyEl.querySelector("#drawer-ai-form");
+    if (aiForm) {
+      aiForm.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const q = bodyEl.querySelector("#ai-q").value.trim();
+        askAiBlock(kpId, blockId, q ? "custom" : "why", q, selectedText);
       });
     }
   }
 
-  async function askAiBlock(kpId, blockId, intent, question) {
+  async function askAiBlock(kpId, blockId, intent, question, selectedText = "") {
     const slot = document.getElementById("ai-reply-slot");
     if (!slot) return;
     slot.innerHTML = `<p class="mono-meta">Querying optional tutor…</p>`;
     const res = await apiPost("/api/clarity", {
       kp_id: kpId,
       block_id: blockId,
-      intent,
+      intent: intent || "why",
+      selected_text: selectedText,
       question,
       active_exercise: state.lastResult === null,
     });
@@ -1549,8 +1589,17 @@
           <div class="kicker">Flagged Knowledge Point · ${esc(item.kp_id)}</div>
           <h3 style="margin:0.2rem 0 0.4rem">${esc(item.reason)}</h3>
           <p class="mono-meta">Lapses: ${item.lapses} · First-try: ${item.first_try_passes}/${item.first_try_attempts} · Hot blocks: ${
-            (item.hot_blocks || []).map((b) => `${b.block_id} (${b.unclear_count}x)`).join(", ") || "none"
+            (item.hot_blocks || [])
+              .map((b) => `${b.block_id} (${b.unclear_count} unclear${b.why_count ? `, ${b.why_count} Why?` : ""})`)
+              .join(", ") || "none"
           }</p>
+          ${
+            item.why_highlights && item.why_highlights.length
+              ? `<p class="mono-meta" style="margin-top:0.25rem"><strong>Highlighted &ldquo;Why?&rdquo; gaps to preempt in prose:</strong> ${item.why_highlights
+                  .map((h) => `&ldquo;${esc(h)}&rdquo;`)
+                  .join(" · ")}</p>`
+              : ""
+          }
           <div style="display:flex;gap:0.5rem;margin-top:0.6rem">
             <button class="btn secondary small" data-triage-open="${esc(item.topic_id)}">Open Lesson</button>
             ${
@@ -1604,6 +1653,107 @@
   document.getElementById("drawer-close").addEventListener("click", () => {
     document.getElementById("clarity-drawer").hidden = true;
   });
+
+  // Highlight-to-Ask "Why?" floating toolbar inside Active Lesson
+  (function initHighlightToAskWhy() {
+    const pop = document.getElementById("selection-popover");
+    const whyBtn = document.getElementById("sel-btn-why");
+    const askForm = document.getElementById("sel-ask-form");
+    const qInput = document.getElementById("sel-input-q");
+    if (!pop || !whyBtn || !askForm || !qInput) return;
+
+    function checkStudySelection(ev) {
+      if (state.activeView !== "dag" && state.activeView !== "study") return;
+      if (ev && ev.target && ev.target.closest && ev.target.closest("#selection-popover")) return;
+
+      const sel = window.getSelection ? window.getSelection() : null;
+      if (!sel || sel.isCollapsed || !sel.rangeCount) {
+        hideSelectionPopover();
+        return;
+      }
+      const rawText = sel.toString().replace(/\s+/g, " ").trim();
+      if (rawText.length < 2 || rawText.length > 320) {
+        hideSelectionPopover();
+        return;
+      }
+      const anchorEl =
+        sel.anchorNode && sel.anchorNode.nodeType === 1
+          ? sel.anchorNode
+          : sel.anchorNode && sel.anchorNode.parentElement;
+      if (!anchorEl || anchorEl.closest("input, textarea, button, select, #clarity-drawer, #feedback-drawer")) {
+        hideSelectionPopover();
+        return;
+      }
+      const blkEl = anchorEl.closest("#view-study [data-block-id]");
+      if (!blkEl) {
+        hideSelectionPopover();
+        return;
+      }
+
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
+        hideSelectionPopover();
+        return;
+      }
+
+      state.activeSelection = {
+        kpId: blkEl.getAttribute("data-kp-id") || state.activeKpId || "",
+        blockId: blkEl.getAttribute("data-block-id") || "",
+        text: rawText,
+      };
+      qInput.value = "";
+      pop.hidden = false;
+
+      const popRect = pop.getBoundingClientRect();
+      const topCandidate = rect.top - (popRect.height || 42) - 8;
+      const topPx = topCandidate >= 8 ? topCandidate : Math.min(window.innerHeight - 52, rect.bottom + 8);
+      const centerLeft = rect.left + rect.width / 2 - (popRect.width || 310) / 2;
+      const leftPx = Math.max(8, Math.min(window.innerWidth - (popRect.width || 310) - 8, centerLeft));
+      pop.style.top = `${Math.round(topPx)}px`;
+      pop.style.left = `${Math.round(leftPx)}px`;
+    }
+
+    document.addEventListener("mouseup", (ev) => {
+      setTimeout(() => checkStudySelection(ev), 10);
+    });
+    document.addEventListener("keyup", (ev) => {
+      if (ev.key === "Escape") {
+        hideSelectionPopover();
+        return;
+      }
+      if (ev.target && ev.target.closest && ev.target.closest("#selection-popover")) return;
+      checkStudySelection(ev);
+    });
+    document.addEventListener("mousedown", (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest("#selection-popover")) return;
+      hideSelectionPopover();
+    });
+    window.addEventListener("scroll", hideSelectionPopover, { passive: true });
+
+    whyBtn.addEventListener("click", () => {
+      const s = state.activeSelection;
+      if (!s || !s.kpId) return;
+      hideSelectionPopover();
+      openClarityDrawer(s.kpId, s.blockId, {
+        selectedText: s.text,
+        autoIntent: "why",
+        autoQuestion: "",
+      });
+    });
+
+    askForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const s = state.activeSelection;
+      if (!s || !s.kpId) return;
+      const customQ = qInput.value.trim();
+      hideSelectionPopover();
+      openClarityDrawer(s.kpId, s.blockId, {
+        selectedText: s.text,
+        autoIntent: customQ ? "custom" : "why",
+        autoQuestion: customQ,
+      });
+    });
+  })();
 
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.getAttribute("data-view")));

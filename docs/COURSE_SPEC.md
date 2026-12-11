@@ -12,7 +12,7 @@ Athena educates learners for a **post-AI world** where computers already execute
 
 | Element | Anti-Pattern (Do Not Author) | Athena Post-AI Standard (Required) |
 | :--- | :--- | :--- |
-| **Exposition Opening** | Dropping an unmotivated definition or formula out of thin air (*"The discount factor is $P(0,T) = (1+y/m)^{-mT}$"*). | **"Why" Before "What":** Start from the underlying puzzle, arbitrage constraint, physical limit, or historical friction that *forces* the object or convention to exist. |
+| **Exposition Opening** | Dropping an unmotivated definition or formula out of thin air (*"The discount factor is $P(0,T) = (1+y/m)^{-mT}$"*). | **Preemptive "Why" Before "What":** Unmotivated facts have no memory hooks. Start from the puzzle, arbitrage constraint, physical limit, or historical friction that *forces* the object or convention to exist (preempting learners having to highlight the line and click **`Why?`**). |
 | **Formulas & Conventions** | Presenting equations as isolated facts to memorize. | Show **how pieces fit together**: limiting cases ($T \to 0$, $m \to \infty$), directional comparative statics, and links to upstream/downstream nodes. |
 | **Numeric (`parametric`) Drills** | Pocket-calculator drudgery (*"Compute $100 \times (1.02375)^{-14}$ to 3 decimal places"*). | **Mental Structural Math:** Choose clean parameters so learners execute scaling laws, linearity, or practitioner rules-of-thumb *in their heads* in seconds. |
 | **Conceptual (`scenario` / `free_response`) Drills** | Trivial vocabulary recall (*"What does SOFR stand for?"*). | **Causal Judgment & Model Auditing:** Predict directional regime shifts, diagnose broken invariants, or spot fake arbitrages / flawed AI-generated analyses. |

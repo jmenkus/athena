@@ -1551,6 +1551,7 @@
         const kp = kpsById[body.kp_id];
         const allBlocks = [...kp.blocks, ...(kp.worked_example ? [kp.worked_example] : [])];
         const blk = allBlocks.find((b) => b.block_id === body.block_id) || allBlocks[0];
+        const cleanSel = String(body.selected_text || "").trim().slice(0, 300);
         if (body.unclear_flag) {
           db.block_clarity[blk.block_id] = (db.block_clarity[blk.block_id] || 0) + 1;
           await store.save(db);
@@ -1558,6 +1559,7 @@
             event_type: "unclear_block",
             kp_id: kp.kp_id,
             block_id: blk.block_id,
+            selected_text: cleanSel,
           });
         }
         let aiResp = { available: false, answer: "" };
@@ -1568,15 +1570,17 @@
             kp_title: kp.title,
             block_id: blk.block_id,
             block_markdown: blk.markdown,
-            intent: body.intent,
+            intent: body.intent || "why",
+            selected_text: cleanSel,
             question: body.question || "",
             active_exercise: Boolean(body.active_exercise),
           });
         }
-        const refs = await this.searchReferences(body.question || kp.title);
+        const refs = await this.searchReferences(body.question || cleanSel || kp.title);
         return {
           kp_id: kp.kp_id,
           block_id: blk.block_id,
+          selected_text: cleanSel,
           block_unclear_count: db.block_clarity[blk.block_id] || 0,
           offline_deep_dives: kp.blocks.filter((b) => b.kind === "deep_dive" && b.show_offline !== false),
           offline_references: refs.results,

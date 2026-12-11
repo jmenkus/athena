@@ -35,6 +35,14 @@
     <section id="view-triage" class="view-pane" hidden></section>
   </main>
 
+  <div id="selection-popover" class="selection-popover" hidden role="toolbar" aria-label="Ask about highlighted selection">
+    <button id="sel-btn-why" type="button" class="btn small sel-why-btn" title="Ask why this statement, term, or formula holds">Why?</button>
+    <form id="sel-ask-form" class="sel-ask-form">
+      <input id="sel-input-q" type="text" autocomplete="off" placeholder="or ask question (Enter = Why?)…" aria-label="Question about highlighted text" />
+      <button type="submit" class="btn secondary small">Ask</button>
+    </form>
+  </div>
+
   <aside id="clarity-drawer" class="clarity-drawer" hidden aria-label="Block clarity and reference drawer">
     <div class="drawer-header">
       <div>

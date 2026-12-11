@@ -11,9 +11,9 @@ Computers and language models already execute arithmetic, formula plug-and-chug,
 Athena is designed around what makes a human expert **formidable alongside computation and AI**: deep structural intuition, knowing *why* mechanisms and conventions exist, seeing how concepts interlock across a system, rapid mental order-of-magnitude sanity-checking, and immediately spotting when an automated script or model output violates a fundamental invariant.
 
 ### Four Non-Negotiable Curriculum Rules
-1. **"Why" Before "What" (Zero Unmotivated Formula Drops):**
-   - Never open a Knowledge Point by dropping a formula or convention as a bare fact to memorize.
-   - Start from the **underlying problem, no-arbitrage law, physical/computational constraint, or historical friction** that *forces* the concept to exist (e.g., *why* yield-to-maturity fails across bonds maturing on the same date, forcing a universal time-exchange-rate $P(0, T)$; *why* pre-calculator dealers chose a 24-divisor `360`-day money-market basis while equal coupon checks require `ACT/ACT` to prevent coupon-day price jumps).
+1. **"Why" Before "What" (Preemptive Motivation + Highlight-to-Ask `"Why?"` Loop):**
+   - Unmotivated textbook assertions lack elaborative-encoding hooks in human memory, making them nearly impossible to retain. Static course prose must **preemptively answer *"Why?"***—starting from the underlying puzzle, no-arbitrage law, physical/computational constraint, or historical friction that *forces* a concept or convention to exist before stating its formula.
+   - As a second line of defense (and curriculum-improvement sensor), learners can **highlight any phrase, term, or equation** in a lesson to pop up a 1-click **`Why?`** prompt (or type a custom question, defaulting to `"Why?"`). Optional AI answers with the causal mechanism rather than restating definitions, while Zero-LLM mode runs instant FTS5 reference lookup on the highlighted phrase—and repeated `"Why?"` highlights on the same excerpt automatically feed **Curriculum Triage** so authors bake the missing motivation directly into the core prose.
 2. **System Topology, Limiting Cases & Directional Intuition:**
    - Teach how each node connects to upstream prerequisites and downstream mechanisms, how formulas behave at extremes ($T \to 0$, $m \to \infty$, zero-bound vs. high-rate regimes), and *which force dominates* when two effects collide.
 3. **Anti-Calculator Exercise Mandate (Ban Mechanical Drudgery):**
@@ -61,10 +61,10 @@ Athena is designed around what makes a human expert **formidable alongside compu
   1. **Re-anchors** a single decayed upstream KP, or
   2. Injects a temporary **Ephemeral Remedial Sidecar Module** contrasting the learner's recent errors against the governing rules of the confused KPs and serving 4 interleaved discrimination drills. Once cleared (plus one 48-hour confirmation review), the ephemeral node archives automatically without bloating the permanent review deck.
 
-### 3.4 Block-Level Friction Telemetry & Curriculum Triage
-- Every exposition block and worked-example step carries a stable `block_id`.
-- Clicking `?` opens an offline-ready Clarity Drawer (author deep-dive notes, inline prerequisite KP cards, local SQLite FTS5 reference search, and a *"Flag Unclear"* counter, plus optional Socratic AI tabs).
-- Blocks with $\ge 3$ unclear flags or KPs with high first-try failure / lapse rates automatically enter the **Curriculum Triage Queue** (`needs_rewrite = true`).
+### 3.4 Block & Highlight-Level Friction Telemetry (`"Why?"` Loop & Curriculum Triage)
+- Every exposition block, interactive widget, and worked-example step carries a stable `block_id`.
+- Highlighting any text or formula surfaces a floating **`Why?`** / **`Ask…`** popover anchored to `(kp_id, block_id, selected_text)`, and clicking `?` opens the offline-ready Clarity Drawer (author deep-dive notes, inline prerequisite KP cards, local SQLite FTS5 reference search pre-seeded with any highlighted excerpt, and a *"Flag Unclear / Needs Why"* counter, plus optional Socratic AI tabs led by **`Why?`**).
+- Blocks with $\ge 3$ unclear flags, $\ge 3$ repeated `"Why?"` highlights, or KPs with high first-try failure / lapse rates automatically enter the **Curriculum Triage Queue** (`needs_rewrite = true`) alongside the exact highlighted excerpts (`why_highlights`) so authors can preempt those questions in static prose.
 
 ---
 

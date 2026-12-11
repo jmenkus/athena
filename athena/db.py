@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS block_clarity (
     block_id TEXT NOT NULL,
     intent TEXT NOT NULL,
     unclear_flag INTEGER NOT NULL DEFAULT 0,
+    selected_text TEXT NOT NULL DEFAULT '',
     question_text TEXT NOT NULL DEFAULT '',
     ai_answer TEXT NOT NULL DEFAULT '',
     marked_helpful INTEGER NOT NULL DEFAULT 0,
@@ -187,6 +188,10 @@ class LearnerDB:
             self._conn.execute("PRAGMA journal_mode=WAL;")
             self._conn.execute("PRAGMA synchronous=NORMAL;")
             self._conn.executescript(SCHEMA_SQL)
+            # Add `selected_text` column to `block_clarity` on existing databases.
+            bc_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(block_clarity)").fetchall()}
+            if "selected_text" not in bc_cols:
+                self._conn.execute("ALTER TABLE block_clarity ADD COLUMN selected_text TEXT NOT NULL DEFAULT ''")
             # Upgrade untouched 0-review databases from legacy 1x default to Auto-Adjust default.
             rev_cnt = int(self._conn.execute("SELECT COUNT(*) FROM review_log").fetchone()[0])
             mig = self._conn.execute("SELECT value_json FROM settings WHERE key = '_auto_lr_default_v2'").fetchone()
@@ -494,18 +499,30 @@ class LearnerDB:
         block_id: str,
         intent: str,
         unclear_flag: bool = False,
+        selected_text: str = "",
         question_text: str = "",
         ai_answer: str = "",
-    ) -> Tuple[int, int]:
-        """Record a clarity/unclear interaction and return (block_unclear_count, kp_unclear_count)."""
+    ) -> Tuple[int, int, int]:
+        """Record a clarity/highlight interaction and return (block_unclear_count, kp_unclear_count, block_why_count)."""
+        clean_sel = str(selected_text or "").strip()[:300]
         with self._lock:
             self._conn.execute(
                 """
                 INSERT INTO block_clarity (
-                    course_id, kp_id, block_id, intent, unclear_flag, question_text, ai_answer, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    course_id, kp_id, block_id, intent, unclear_flag, selected_text, question_text, ai_answer, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (course_id, kp_id, block_id, intent, 1 if unclear_flag else 0, question_text, ai_answer, iso_now()),
+                (
+                    course_id,
+                    kp_id,
+                    block_id,
+                    intent,
+                    1 if unclear_flag else 0,
+                    clean_sel,
+                    question_text,
+                    ai_answer,
+                    iso_now(),
+                ),
             )
             blk_cnt = self._conn.execute(
                 "SELECT COUNT(*) AS c FROM block_clarity WHERE course_id = ? AND block_id = ? AND unclear_flag = 1",
@@ -515,8 +532,12 @@ class LearnerDB:
                 "SELECT COUNT(*) AS c FROM block_clarity WHERE course_id = ? AND kp_id = ? AND unclear_flag = 1",
                 (course_id, kp_id),
             ).fetchone()["c"]
+            why_cnt = self._conn.execute(
+                "SELECT COUNT(*) AS c FROM block_clarity WHERE course_id = ? AND block_id = ? AND intent = 'why' AND selected_text != ''",
+                (course_id, block_id),
+            ).fetchone()["c"]
             self._conn.commit()
-        return int(blk_cnt), int(kp_cnt)
+        return int(blk_cnt), int(kp_cnt), int(why_cnt)
 
     def get_block_clarity_counts(self, course_id: str, kp_id: str) -> Dict[str, int]:
         with self._lock:
@@ -925,14 +946,34 @@ class LearnerDB:
             ).fetchall()
             hot_blocks = self._conn.execute(
                 """
-                SELECT kp_id, block_id, COUNT(*) AS unclear_count
+                SELECT kp_id, block_id,
+                       SUM(CASE WHEN unclear_flag = 1 THEN 1 ELSE 0 END) AS unclear_count,
+                       SUM(CASE WHEN intent = 'why' AND selected_text != '' THEN 1 ELSE 0 END) AS why_count
                 FROM block_clarity
-                WHERE course_id = ? AND unclear_flag = 1
+                WHERE course_id = ?
                 GROUP BY kp_id, block_id
-                HAVING COUNT(*) >= 3
+                HAVING SUM(CASE WHEN unclear_flag = 1 THEN 1 ELSE 0 END) >= 3
+                    OR SUM(CASE WHEN intent = 'why' AND selected_text != '' THEN 1 ELSE 0 END) >= 3
                 """,
                 (course_id,),
             ).fetchall()
+            highlight_rows = self._conn.execute(
+                """
+                SELECT kp_id, selected_text
+                FROM block_clarity
+                WHERE course_id = ? AND selected_text != ''
+                ORDER BY id DESC
+                LIMIT 120
+                """,
+                (course_id,),
+            ).fetchall()
+        highlights_by_kp: Dict[str, List[str]] = {}
+        for hr in highlight_rows:
+            arr = highlights_by_kp.setdefault(hr["kp_id"], [])
+            txt = str(hr["selected_text"]).strip()
+            if txt and txt not in arr and len(arr) < 6:
+                arr.append(txt)
+
         by_kp: Dict[str, Dict[str, Any]] = {}
         for row in flagged_kps:
             by_kp[row["kp_id"]] = {
@@ -943,6 +984,7 @@ class LearnerDB:
                 "first_try_attempts": int(row["first_try_attempts"]),
                 "reason": row["rewrite_reason"],
                 "hot_blocks": [],
+                "why_highlights": highlights_by_kp.get(row["kp_id"], []),
             }
         for b in hot_blocks:
             entry = by_kp.setdefault(
@@ -953,11 +995,22 @@ class LearnerDB:
                     "lapses": 0,
                     "first_try_passes": 0,
                     "first_try_attempts": 0,
-                    "reason": "Block clarity threshold exceeded",
+                    "reason": (
+                        "Repeated 'Why?' highlights — preempt motivation in prose"
+                        if int(b["why_count"] or 0) >= 3 and int(b["unclear_count"] or 0) < 3
+                        else "Block clarity threshold exceeded"
+                    ),
                     "hot_blocks": [],
+                    "why_highlights": highlights_by_kp.get(b["kp_id"], []),
                 },
             )
-            entry["hot_blocks"].append({"block_id": b["block_id"], "unclear_count": int(b["unclear_count"])})
+            entry["hot_blocks"].append(
+                {
+                    "block_id": b["block_id"],
+                    "unclear_count": int(b["unclear_count"] or 0),
+                    "why_count": int(b["why_count"] or 0),
+                }
+            )
         return list(by_kp.values())
 
     def export_telemetry(self, course_id: str) -> Dict[str, Any]:

@@ -219,15 +219,29 @@ export function createAiProxyHandler(openStore, env = process.env, fetchImpl = f
 
     if (action === "explain_block") {
       const persona = String(body.ai_config?.tutor_persona || "Clear, rigorous technical tutor.").slice(0, 500);
+      const cleanSel = String(body.selected_text || "").trim().slice(0, 300);
+      const cleanQ = String(body.question || "").trim().slice(0, 500);
+      const isWhy = body.intent === "why" || (!cleanQ && Boolean(cleanSel));
       const spoilerRule = body.active_exercise
         ? "CRITICAL: Learner is mid-exercise. Give Socratic guidance or governing formulas only; never reveal final numerical answers."
         : "Provide a concise Markdown + LaTeX ($...$) explanation.";
-      systemPrompt = `${persona}\n${spoilerRule}`;
+      const whyRule = isWhy
+        ? "\nFOCUS ON 'WHY': Never merely restate a definition. Explain the underlying causal mechanism, first-principles constraint, or intuition that forces this to be true."
+        : "";
+      systemPrompt = `${persona}\n${spoilerRule}${whyRule}`;
+      const selLine = cleanSel ? `Highlighted Excerpt: "${cleanSel}"\n` : "";
+      const defaultQ =
+        cleanSel && isWhy
+          ? `Why is "${cleanSel}" true / why is it designed this way?`
+          : isWhy
+            ? "Why is this true, and what underlying mechanism motivates it?"
+            : "Explain clearly.";
       userPrompt =
         `KP: ${String(body.kp_id || "").slice(0, 40)} — ${String(body.kp_title || "").slice(0, 120)}\n` +
         `Block:\n${String(body.block_markdown || "").slice(0, 2000)}\n\n` +
-        `Mode: ${String(body.intent || "intuition").slice(0, 40)}\n` +
-        `Question: ${String(body.question || "Explain clearly.").slice(0, 500)}`;
+        selLine +
+        `Mode: ${String(isWhy ? "why" : body.intent || "intuition").slice(0, 40)}\n` +
+        `Question: ${cleanQ || defaultQ}`;
     } else if (action === "grade_rubric") {
       const rubricLines = (body.rubric || [])
         .slice(0, 8)

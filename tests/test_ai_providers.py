@@ -144,6 +144,33 @@ class TestAIProvidersAndEnvLoader(unittest.TestCase):
         self.assertNotIn("key=", gemini_url)
         self.assertEqual(gemini_headers["x-goog-api-key"], "AIzaSyUnitTestKey")
 
+    def test_highlight_selection_defaults_to_first_principles_why_prompt(self):
+        captured = {}
+
+        def fake_urlopen(req, timeout=20):
+            import json as _json
+
+            captured["body"] = _json.loads(req.data.decode("utf-8"))
+            return _FakeHTTPResponse({"choices": [{"message": {"content": "Because no-arbitrage enforces one price per date."}}]})
+
+        ai = OptionalAIAdapter({"OPENAI_API_KEY": "sk-proj-why"}, urlopen_fn=fake_urlopen)
+        out = ai.explain_block(
+            self.course,
+            self.kp,
+            self.block,
+            intent="custom",
+            question="",
+            mastered_prereq_titles=[],
+            active_exercise=False,
+            settings={"ai_assist_enabled": True},
+            selected_text="zero-coupon discount factor P(0, T)",
+        )
+        self.assertTrue(out["available"])
+        msgs = captured["body"]["messages"]
+        self.assertIn("FOCUS ON 'WHY'", msgs[0]["content"])
+        self.assertIn('Highlighted Excerpt: "zero-coupon discount factor P(0, T)"', msgs[1]["content"])
+        self.assertIn("Requested Mode: why", msgs[1]["content"])
+
 
 if __name__ == "__main__":
     unittest.main()
