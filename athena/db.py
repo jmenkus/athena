@@ -32,7 +32,7 @@ def parse_iso(ts: Optional[str]) -> Optional[datetime]:
 
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
-    "learning_speed": "1x",           # "1x" | "2x" | "3x" | "auto"
+    "learning_speed": "auto",         # "auto" (default) | "1x" | "2x" | "3x"
     "desired_retention": 0.90,        # [0.75, 0.97]
     "mastery_gate_points": 3,         # 1 | 2 | 3
     "fire_multiplier": 1.0,           # [0.5, 1.5]
@@ -43,7 +43,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "theme": "academy",               # "academy" | "cyberpunk" | "y2k" | "vice84"
     "ai_assist_enabled": True,
     "ai_provider": "auto",            # "auto" | "openai" | "anthropic" | "gemini" | "custom"
-    "nerd_hud_enabled": True,
+    "nerd_hud_enabled": False,
     "fsrs_weights": list(DEFAULT_FSRS5_WEIGHTS),
 }
 
@@ -158,6 +158,17 @@ CREATE VIRTUAL TABLE IF NOT EXISTS references_fts USING fts5(
     doc_id UNINDEXED,
     title,
     body
+);
+
+CREATE TABLE IF NOT EXISTS learning_rate_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id TEXT NOT NULL,
+    kp_id TEXT NOT NULL,
+    suggested_rate REAL NOT NULL,
+    actual_rate REAL NOT NULL,
+    velocity REAL NOT NULL,
+    mode TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 """
 
@@ -707,6 +718,167 @@ class LearnerDB:
             return 0.75
         clean = sum(1 for r in rows if int(r["grade"]) >= 3 and int(r["assisted"]) == 0)
         return clean / len(rows)
+
+    @staticmethod
+    def _step_velocity_ratchet(
+        v_prev: float,
+        tier_prev: int,
+        grade: int,
+        assisted: bool,
+        solve_ms: int,
+    ) -> Tuple[float, float, int]:
+        """Advance EWMA mastery velocity `v` and hysteresis learning-rate ratchet `(v, suggested_rate, tier)`."""
+        alpha = 0.24
+        ref_ms = 35_000.0
+        if grade >= 3 and not assisted:
+            phi = max(-0.40, min(0.50, (ref_ms - float(solve_ms)) / ref_ms)) if solve_ms > 0 else 0.0
+            impulse = max(0.0, min(1.0, 0.94 + 0.14 * phi))
+        elif grade >= 2:
+            impulse = 0.45
+        else:
+            impulse = 0.0
+
+        v_next = (1.0 - alpha) * v_prev + alpha * impulse
+        suggested = 1.0 + 2.0 * max(0.0, min(1.0, (v_next - 0.50) / 0.42))
+
+        tier = tier_prev
+        if tier == 1 and suggested >= 1.85:
+            tier = 2
+        if tier in (1, 2) and suggested >= 2.55:
+            tier = 3
+        if tier == 3 and suggested < 2.25:
+            tier = 2
+        if tier in (2, 3) and suggested < 1.55:
+            tier = 1
+        return v_next, suggested, tier
+
+    def compute_auto_learning_rate(self, course_id: str) -> Dict[str, Any]:
+        """Evaluate current EWMA velocity, continuous suggested auto rate [1.0..3.0], and discrete auto tier."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT grade, assisted, solve_ms
+                FROM review_log
+                WHERE course_id = ?
+                ORDER BY id ASC
+                """,
+                (course_id,),
+            ).fetchall()
+
+        v = 0.54
+        suggested = 1.0 + 2.0 * max(0.0, min(1.0, (v - 0.50) / 0.42))
+        tier = 1
+        for r in rows:
+            v, suggested, tier = self._step_velocity_ratchet(
+                v, tier, int(r["grade"]), bool(r["assisted"]), int(r["solve_ms"])
+            )
+        return {
+            "velocity": round(v, 4),
+            "suggested_rate": round(suggested, 2),
+            "auto_tier": f"{tier}x",
+            "observations": len(rows),
+        }
+
+    def log_learning_rate_point(
+        self,
+        *,
+        course_id: str,
+        kp_id: str,
+        suggested_rate: float,
+        actual_rate: float,
+        velocity: float,
+        mode: str,
+        now_iso: Optional[str] = None,
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO learning_rate_log (
+                    course_id, kp_id, suggested_rate, actual_rate, velocity, mode, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    course_id,
+                    kp_id,
+                    round(float(suggested_rate), 3),
+                    round(float(actual_rate), 3),
+                    round(float(velocity), 4),
+                    str(mode),
+                    now_iso or iso_now(),
+                ),
+            )
+            self._conn.commit()
+
+    def get_learning_rate_history(self, course_id: str, limit: int = 80) -> List[Dict[str, Any]]:
+        """Return historical trajectory of suggested auto rate vs actual applied rate over attempts."""
+        baseline_v = 0.54
+        baseline_sug = round(1.0 + 2.0 * max(0.0, min(1.0, (baseline_v - 0.50) / 0.42)), 2)
+        settings = self.get_settings()
+        raw_mode = str(settings.get("learning_speed", "auto"))
+        init_actual = 1.0 if raw_mode == "auto" else float(raw_mode.rstrip("x"))
+
+        with self._lock:
+            logged = self._conn.execute(
+                """
+                SELECT kp_id, suggested_rate, actual_rate, velocity, mode, created_at
+                FROM learning_rate_log
+                WHERE course_id = ?
+                ORDER BY id ASC
+                """,
+                (course_id,),
+            ).fetchall()
+
+        points: List[Dict[str, Any]] = [
+            {
+                "step": 0,
+                "kp_id": "start",
+                "suggested_rate": baseline_sug,
+                "actual_rate": init_actual,
+                "velocity": baseline_v,
+                "mode": raw_mode,
+            }
+        ]
+
+        if logged:
+            tail = logged[-limit:]
+            start_idx = max(1, len(logged) - len(tail) + 1)
+            for offset, row in enumerate(tail):
+                points.append(
+                    {
+                        "step": start_idx + offset,
+                        "kp_id": row["kp_id"],
+                        "suggested_rate": round(float(row["suggested_rate"]), 2),
+                        "actual_rate": round(float(row["actual_rate"]), 2),
+                        "velocity": round(float(row["velocity"]), 4),
+                        "mode": row["mode"],
+                    }
+                )
+            return points
+
+        # Reconstruct from review_log if DB pre-dated `learning_rate_log`.
+        with self._lock:
+            reviews = self._conn.execute(
+                "SELECT kp_id, grade, assisted, solve_ms FROM review_log WHERE course_id = ? ORDER BY id ASC",
+                (course_id,),
+            ).fetchall()
+        v = baseline_v
+        tier = 1
+        for idx, r in enumerate(reviews[-limit:], start=1):
+            v, sug, tier = self._step_velocity_ratchet(
+                v, tier, int(r["grade"]), bool(r["assisted"]), int(r["solve_ms"])
+            )
+            act = float(tier) if raw_mode == "auto" else float(raw_mode.rstrip("x"))
+            points.append(
+                {
+                    "step": idx,
+                    "kp_id": r["kp_id"],
+                    "suggested_rate": round(sug, 2),
+                    "actual_rate": round(act, 2),
+                    "velocity": round(v, 4),
+                    "mode": raw_mode,
+                }
+            )
+        return points
 
     def get_review_histories_for_optimizer(
         self, course_id: str

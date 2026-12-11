@@ -1,4 +1,4 @@
-/* Athena client application — DAG, Unified/Stepwise Study, Drills, Clarity Drawer, Nerd HUD */
+/* Athena client application — Milestone Skill Tree, Next Item CTA, Study Workbench, Clarity Drawer, Nerd Panel */
 (function () {
   "use strict";
 
@@ -17,7 +17,7 @@
     usedAssistance: false,
     rubricRevealed: false,
     lastResult: null,
-    selectedNerdKp: null,
+    milestoneChallenge: null, // { milestoneNum, title, queue: [{topic_id, top_kp_id, title}], index }
   };
 
   const isStaticBundle = document.documentElement.getAttribute("data-runtime") === "static";
@@ -83,6 +83,20 @@
     return res.json();
   }
 
+  function stripTopicPrefix(topicId, title) {
+    let s = String(title || "").trim();
+    if (s.startsWith(topicId)) {
+      s = s.slice(topicId.length).replace(/^[\s.:—-]+/, "");
+    }
+    return s.replace(/`/g, "");
+  }
+
+  function stripModulePrefix(title) {
+    return String(title || "")
+      .replace(/^Module\s+\d+(?:\s*\([^)]*\))?\s*:\s*/i, "")
+      .trim();
+  }
+
   async function bootstrap() {
     const data = await apiGet("/api/bootstrap");
     state.csrf = data.csrf_token;
@@ -101,17 +115,6 @@
     document.getElementById("course-badge").textContent = `${ov.course.title} (v${ov.course.version})`;
     document.getElementById("xp-pill").textContent =
       `${ov.stats.xp_today} / ${ov.stats.daily_xp_goal} XP · ${ov.stats.streak_days}d streak`;
-
-    document.querySelectorAll(".seg-btn[data-speed]").forEach((btn) => {
-      const sp = btn.getAttribute("data-speed");
-      const label = sp === "auto" ? `Auto (${ov.effective_speed})` : sp;
-      btn.textContent = label;
-      btn.classList.toggle("active", settings.learning_speed === sp);
-    });
-
-    const nerdBtn = document.getElementById("toggle-nerd");
-    nerdBtn.classList.toggle("on", Boolean(settings.nerd_hud_enabled));
-    nerdBtn.textContent = settings.nerd_hud_enabled ? "Nerd HUD: On" : "Nerd HUD: Off";
 
     const aiBtn = document.getElementById("toggle-ai");
     aiBtn.classList.toggle("on", Boolean(ov.ai_active));
@@ -157,153 +160,413 @@
   }
 
   // -------------------------------------------------------------------------
-  // View 1: Skill Graph & Daily Session Queue
+  // View 1: Up Next CTA + Milestone-Normalized Visual Skill Tree
   // -------------------------------------------------------------------------
+
+  function computeStageRows(topics) {
+    const idSet = new Set(topics.map((t) => t.topic_id));
+    const byId = {};
+    topics.forEach((t) => {
+      byId[t.topic_id] = t;
+    });
+
+    const depthMemo = {};
+    function getDepth(tid, visiting = new Set()) {
+      if (depthMemo[tid] !== undefined) return depthMemo[tid];
+      if (visiting.has(tid)) return 0;
+      visiting.add(tid);
+      const t = byId[tid];
+      const intraParents = ((t && t.prerequisites) || [])
+        .map((p) => p.topic_id)
+        .filter((pid) => idSet.has(pid));
+      if (!intraParents.length) {
+        depthMemo[tid] = 0;
+        return 0;
+      }
+      const d = 1 + Math.max(...intraParents.map((pid) => getDepth(pid, new Set(visiting))));
+      depthMemo[tid] = d;
+      return d;
+    }
+
+    const levels = {};
+    topics.forEach((t) => {
+      const d = getDepth(t.topic_id);
+      if (!levels[d]) levels[d] = [];
+      levels[d].push(t);
+    });
+
+    // Chunk any wide row (> 3 nodes) into balanced sub-rows of at most 3 branches.
+    const rows = [];
+    Object.keys(levels)
+      .map(Number)
+      .sort((a, b) => a - b)
+      .forEach((lvl) => {
+        const group = levels[lvl];
+        for (let i = 0; i < group.length; i += 3) {
+          rows.push(group.slice(i, i + 3));
+        }
+      });
+    return rows;
+  }
+
+  function renderTreeNodeHtml(t, hud) {
+    const cleanTitle = stripTopicPrefix(t.topic_id, t.title);
+    const clickable = t.node_state === "available" || t.node_state === "mastered";
+
+    const statusBadge =
+      t.node_state === "mastered"
+        ? "✓ Mastered"
+        : t.node_state === "available"
+          ? `${t.xp} XP`
+          : t.node_state === "planned"
+            ? "Roadmap"
+            : "Locked";
+
+    let progressFooter = "";
+    if (hud && t.kps && t.kps.length) {
+      const chips = t.kps
+        .map((kp) => {
+          const cls = kp.due ? "due" : kp.status === "mastered" ? "mastered" : "";
+          const stats =
+            kp.status === "mastered"
+              ? ` S=${kp.stability}d R=${Math.round(kp.retrievability * 100)}%`
+              : "";
+          return `<span class="kp-chip ${cls}">${esc(kp.kp_id.split(".").pop())}${stats}</span>`;
+        })
+        .join("");
+      progressFooter = `<div class="kp-dots">${chips}</div>`;
+    } else if (t.kps && t.kps.length) {
+      const masteredCnt = t.kps.filter((k) => k.status === "mastered").length;
+      const pips = t.kps
+        .map((kp) => {
+          const cls = kp.due ? "due" : kp.status === "mastered" ? "mastered" : "";
+          return `<span class="kp-pip ${cls}" title="${esc(kp.title)}"></span>`;
+        })
+        .join("");
+      progressFooter = `
+        <div class="kp-pips">
+          ${pips}
+          <span class="mono-meta" style="margin-left:0.25rem">${masteredCnt}/${t.kps.length} parts</span>
+        </div>`;
+    }
+
+    return `
+      <article
+        class="tree-node ${t.node_state}"
+        data-node-id="${esc(t.topic_id)}"
+        ${clickable ? `data-open-topic="${esc(t.topic_id)}"` : ""}
+      >
+        <div>
+          <div class="tree-node-top">
+            <span class="mono-meta">Lesson ${esc(t.topic_id)}</span>
+            <span class="mono-meta">${esc(statusBadge)}</span>
+          </div>
+          <div class="tree-node-title">${esc(cleanTitle)}</div>
+          <p class="tree-node-summary">${esc(t.summary)}</p>
+        </div>
+        ${progressFooter}
+      </article>`;
+  }
+
+  function drawAllTreeSvgs(container, coreModules) {
+    coreModules.forEach((mod, stageIdx) => {
+      const stageEl = container.querySelector(`[data-tree-stage="${stageIdx}"]`);
+      if (!stageEl) return;
+      const svg = stageEl.querySelector(".tree-links-svg");
+      if (!svg) return;
+
+      const stageRect = stageEl.getBoundingClientRect();
+      if (stageRect.width < 10 || stageRect.height < 10) return;
+      svg.setAttribute("viewBox", `0 0 ${stageRect.width} ${stageRect.height}`);
+
+      const idSet = new Set(mod.topics.map((t) => t.topic_id));
+      const nodeEls = {};
+      mod.topics.forEach((t) => {
+        const el = stageEl.querySelector(`[data-node-id="${CSS.escape(t.topic_id)}"]`);
+        if (el) nodeEls[t.topic_id] = el;
+      });
+      const gateEl = stageEl.querySelector(".milestone-gate");
+      const pillEl = stageEl.querySelector(".tree-stage-pill");
+
+      const paths = [];
+      const addCurve = (x1, y1, x2, y2, stateKind) => {
+        const dy = Math.max(18, (y2 - y1) * 0.5);
+        const stroke =
+          stateKind === "mastered"
+            ? "#1e6b43"
+            : stateKind === "active"
+              ? "#223d66"
+              : "#c7c0b0";
+        const width = stateKind === "upcoming" ? "1.5" : "2.1";
+        const dash = stateKind === "upcoming" ? 'stroke-dasharray="4 4"' : "";
+        paths.push(
+          `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${(y1 + dy).toFixed(1)}, ${x2.toFixed(1)} ${(y2 - dy).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${width}" ${dash} />`
+        );
+      };
+
+      const boxAnchor = (el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          cx: r.left - stageRect.left + r.width / 2,
+          top: r.top - stageRect.top,
+          bottom: r.bottom - stageRect.top,
+        };
+      };
+
+      const hasChildInsideStage = new Set();
+      mod.topics.forEach((t) => {
+        const intraParents = (t.prerequisites || [])
+          .map((p) => p.topic_id)
+          .filter((pid) => idSet.has(pid));
+
+        const childEl = nodeEls[t.topic_id];
+        if (!childEl) return;
+        const cPos = boxAnchor(childEl);
+
+        if (intraParents.length) {
+          intraParents.forEach((pid) => {
+            hasChildInsideStage.add(pid);
+            const pEl = nodeEls[pid];
+            if (!pEl) return;
+            const pPos = boxAnchor(pEl);
+            const pTopic = mod.topics.find((x) => x.topic_id === pid);
+            const edgeState =
+              pTopic && pTopic.node_state === "mastered"
+                ? t.node_state === "mastered"
+                  ? "mastered"
+                  : "active"
+                : "upcoming";
+            addCurve(pPos.cx, pPos.bottom, cPos.cx, cPos.top, edgeState);
+          });
+        } else if (pillEl) {
+          // Entry branch fanning out from the stage header / prior milestone spine
+          const hPos = boxAnchor(pillEl);
+          const edgeState =
+            t.node_state === "mastered"
+              ? "mastered"
+              : t.node_state === "available"
+                ? "active"
+                : "upcoming";
+          addCurve(hPos.cx, hPos.bottom + 2, cPos.cx, cPos.top, edgeState);
+        }
+      });
+
+      // Normalize outgoing links: all stage leaf nodes converge into the Milestone Checkpoint Gate!
+      if (gateEl) {
+        const gPos = boxAnchor(gateEl);
+        mod.topics.forEach((t) => {
+          if (hasChildInsideStage.has(t.topic_id)) return;
+          const el = nodeEls[t.topic_id];
+          if (!el) return;
+          const pos = boxAnchor(el);
+          const edgeState =
+            t.node_state === "mastered"
+              ? "mastered"
+              : t.node_state === "available"
+                ? "active"
+                : "upcoming";
+          addCurve(pos.cx, pos.bottom, gPos.cx, gPos.top, edgeState);
+        });
+      }
+
+      svg.innerHTML = paths.join("");
+    });
+  }
 
   function renderDagView() {
     const ov = state.overview;
-    const q = ov.session_queue;
-    const hud = ov.settings.nerd_hud_enabled;
+    const hud = Boolean(ov.settings.nerd_hud_enabled);
     const container = document.getElementById("view-dag");
+    const na = ov.next_action || {
+      kind: "lesson",
+      topic_id: "1.1",
+      kicker: "Recommended Next Step",
+      headline: "Ready for your next lesson",
+      subtext: "",
+      button_label: "Next Item: Start Lesson 1.1",
+    };
 
-    const remedialsHtml = q.ephemeral_remedials.length
-      ? q.ephemeral_remedials
+    const heroModCls =
+      na.kind === "review" ? "review-due" : na.kind === "remedial" ? "remedial-due" : "";
+
+    const heroHtml = `
+      <section class="next-action-hero ${heroModCls}">
+        <div class="next-action-copy">
+          <div class="kicker">${esc(na.kicker)}</div>
+          <h2>${esc(na.headline)}</h2>
+          <p>${esc(na.subtext)}</p>
+        </div>
+        <div>
+          <button type="button" class="btn next-item-cta" id="btn-next-item">
+            ${esc(na.button_label)} &rarr;
+          </button>
+        </div>
+      </section>`;
+
+    const coreModules = ov.modules.filter((m) => !m.optional);
+    const optionalModules = ov.modules.filter((m) => m.optional);
+
+    const treeStagesHtml = coreModules
+      .map((mod, idx) => {
+        const milestoneNum = idx + 1;
+        const cleanModTitle = stripModulePrefix(mod.title);
+        const rows = computeStageRows(mod.topics);
+
+        const rowsHtml = rows
           .map(
-            (r) => `
-          <div class="queue-box remedial">
-            <div class="kicker">Targeted Remedial (${r.stage === "due_48h" ? "48h Confirmation" : `${r.mastery_points}/${r.required_points} pts`})</div>
-            <div class="topic-title">${esc(r.title)}</div>
-            <p class="topic-summary">${esc(r.contrast_rule)}</p>
-            <button class="btn small" data-start-remedial="${r.id}">Run Contrastive Drill</button>
-          </div>`
+            (rowTopics) =>
+              `<div class="tree-row">${rowTopics.map((t) => renderTreeNodeHtml(t, hud)).join("")}</div>`
           )
-          .join("")
-      : "";
-
-    const reviewsHtml = `
-      <div class="queue-box ${q.compressed_reviews.length ? "due" : ""}">
-        <div class="kicker">FIRe-Compressed Reviews</div>
-        <div class="topic-title">${q.compressed_reviews.length} selected (${ov.stats.raw_due_reviews} raw due)</div>
-        <p class="topic-summary">${
-          q.compressed_reviews.length
-            ? q.compressed_reviews
-                .slice(0, 3)
-                .map((c) => `<code>${esc(c.kp_id)}</code> (covers ${c.covers.length})`)
-                .join(", ")
-            : "All mastered Knowledge Points are above Desired Retention."
-        }</p>
-        ${
-          q.compressed_reviews.length
-            ? `<button class="btn small" data-review-kp="${esc(q.compressed_reviews[0].kp_id)}">Start Compressed Review</button>`
-            : ""
-        }
-      </div>`;
-
-    const frontierHtml = `
-      <div class="queue-box">
-        <div class="kicker">Active Frontier (${esc(ov.effective_speed)} speed)</div>
-        <div class="topic-title">${ov.stats.mastered_kps} / ${ov.stats.total_ready_kps} Ready KPs Mastered</div>
-        <p class="topic-summary">${
-          q.frontier_topics.length
-            ? "Next unlocked: " + q.frontier_topics.map((t) => esc(t.title)).join(" · ")
-            : "Current ready frontier complete."
-        }</p>
-        ${
-          q.frontier_topics.length
-            ? `<button class="btn small" data-open-topic="${esc(q.frontier_topics[0].topic_id)}">Continue Frontier</button>`
-            : ""
-        }
-      </div>`;
-
-    const modulesHtml = ov.modules
-      .map((mod) => {
-        const cards = mod.topics
-          .map((t) => {
-            const prereqStr = t.prerequisites.length
-              ? "Prereqs: " +
-                t.prerequisites.map((p) => `${p.topic_id}${hud ? ` (e=${p.encompassing_weight})` : ""}`).join(", ")
-              : "Entry node";
-
-            const kpChips = t.kps
-              .map((kp) => {
-                const cls = kp.due ? "due" : kp.status === "mastered" ? "mastered" : "";
-                const hudTxt =
-                  hud && kp.status === "mastered"
-                    ? ` · S=${kp.stability}d R=${Math.round(kp.retrievability * 100)}%`
-                    : "";
-                return `<span class="kp-chip ${cls}">${esc(kp.kp_id)}${hudTxt}</span>`;
-              })
-              .join("");
-
-            const badge =
-              t.node_state === "planned"
-                ? "Roadmap Node"
-                : t.node_state === "mastered"
-                  ? "Mastered"
-                  : t.node_state === "available"
-                    ? `${t.xp} XP`
-                    : `Locked (${t.unmet_prerequisites.join(", ")})`;
-
-            const clickable = t.node_state === "available" || t.node_state === "mastered";
-            return `
-              <article class="topic-card ${t.node_state}" ${clickable ? `data-open-topic="${esc(t.topic_id)}"` : ""}>
-                <div>
-                  <div class="mono-meta">${esc(t.topic_id)} · ${esc(badge)}${t.optional ? " · Optional" : ""}</div>
-                  <div class="topic-title">${esc(t.title)}</div>
-                  <p class="topic-summary">${esc(t.summary)}</p>
-                </div>
-                <div>
-                  <div class="mono-meta">${esc(prereqStr)}</div>
-                  ${kpChips ? `<div class="kp-dots">${kpChips}</div>` : ""}
-                </div>
-              </article>`;
-          })
           .join("");
 
+        const totalTopics = mod.topics.length;
+        const masteredTopics = mod.topics.filter((t) => t.node_state === "mastered").length;
+        const unmasteredReady = mod.topics.filter(
+          (t) => t.status === "ready" && t.node_state !== "mastered" && t.kps && t.kps.length
+        );
+        const allReadyAndMastered = totalTopics > 0 && masteredTopics === totalTopics;
+        const pct = totalTopics ? Math.round((masteredTopics / totalTopics) * 100) : 0;
+
+        const gateCls = allReadyAndMastered
+          ? "achieved"
+          : unmasteredReady.length
+            ? "ready-gate"
+            : "";
+
+        const gateIcon = allReadyAndMastered ? "★" : unmasteredReady.length ? "◆" : "◇";
+        const testOutBtn = unmasteredReady.length
+          ? `<button type="button" class="btn secondary small" data-milestone-testout="${idx}">
+               Test Out Milestone ${milestoneNum} (${unmasteredReady.length} Q${unmasteredReady.length > 1 ? "s" : ""})
+             </button>`
+          : allReadyAndMastered
+            ? `<span class="mono-meta" style="color:var(--status-mastered);font-weight:600">Milestone Complete</span>`
+            : `<span class="mono-meta">Roadmap Stage</span>`;
+
         return `
-          <section class="module-section">
-            <div class="module-header">
-              <h2>${esc(mod.title)}</h2>
-              <span class="mono-meta">${esc(mod.summary)}</span>
+          <section class="tree-stage" data-tree-stage="${idx}">
+            <svg class="tree-links-svg" aria-hidden="true"></svg>
+            <div class="tree-stage-label">
+              <span class="tree-stage-pill">Stage ${milestoneNum} · ${esc(cleanModTitle)}</span>
             </div>
-            <div class="topic-grid">${cards}</div>
+            ${rowsHtml}
+            <div class="milestone-gate-wrap">
+              <div class="milestone-gate ${gateCls}">
+                <div>
+                  <div class="kicker" style="margin-bottom:0.15rem">${gateIcon} Milestone ${milestoneNum} Checkpoint</div>
+                  <div style="font-weight:600;font-size:0.98rem">${esc(cleanModTitle)}</div>
+                  <div class="mono-meta">${masteredTopics} of ${totalTopics} lessons mastered</div>
+                  <div class="milestone-progress-track">
+                    <div class="milestone-progress-fill" style="width:${pct}%"></div>
+                  </div>
+                </div>
+                <div>${testOutBtn}</div>
+              </div>
+            </div>
           </section>`;
       })
       .join("");
 
-    container.innerHTML = `<div class="queue-grid">${remedialsHtml}${reviewsHtml}${frontierHtml}</div>${modulesHtml}`;
+    const optionalHtml = optionalModules.length
+      ? `<details class="optional-drawer">
+           <summary>Optional Enrichment &amp; Market History (${optionalModules.reduce((a, m) => a + m.topics.length, 0)} background lessons — does not block core milestones)</summary>
+           ${optionalModules
+             .map(
+               (mod) => `
+               <div style="margin-top:0.9rem">
+                 <div class="kicker">${esc(stripModulePrefix(mod.title))}</div>
+                 <p class="topic-summary" style="margin-bottom:0.65rem">${esc(mod.summary)}</p>
+                 <div class="optional-grid">
+                   ${mod.topics.map((t) => renderTreeNodeHtml(t, hud)).join("")}
+                 </div>
+               </div>`
+             )
+             .join("")}
+         </details>`
+      : "";
+
+    container.innerHTML = `${heroHtml}<div class="skill-tree">${treeStagesHtml}</div>${optionalHtml}`;
+
+    const nextBtn = container.querySelector("#btn-next-item");
+    if (nextBtn) {
+      nextBtn.addEventListener("click", () => executeNextAction(na));
+    }
 
     container.querySelectorAll("[data-open-topic]").forEach((el) => {
-      el.addEventListener("click", () => openTopic(el.getAttribute("data-open-topic")));
-    });
-    container.querySelectorAll("[data-review-kp]").forEach((el) => {
       el.addEventListener("click", () => {
-        const kpId = el.getAttribute("data-review-kp");
-        const topicId = kpId.split(".").slice(0, -1).join(".");
-        openTopic(topicId, kpId);
+        state.milestoneChallenge = null;
+        openTopic(el.getAttribute("data-open-topic"));
       });
     });
-    container.querySelectorAll("[data-start-remedial]").forEach((el) => {
-      el.addEventListener("click", () => startRemedial(Number(el.getAttribute("data-start-remedial"))));
+
+    container.querySelectorAll("[data-milestone-testout]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-milestone-testout"));
+        startMilestoneTestOut(coreModules[idx], idx + 1);
+      });
     });
+
+    requestAnimationFrame(() => drawAllTreeSvgs(container, coreModules));
+  }
+
+  window.addEventListener("resize", () => {
+    if (state.activeView === "dag" && state.overview) {
+      const container = document.getElementById("view-dag");
+      const coreModules = state.overview.modules.filter((m) => !m.optional);
+      drawAllTreeSvgs(container, coreModules);
+    }
+  });
+
+  async function executeNextAction(na) {
+    state.milestoneChallenge = null;
+    if (na.kind === "remedial" && na.ephemeral_id) {
+      await startRemedial(Number(na.ephemeral_id));
+      return;
+    }
+    if (na.kind === "review" && na.topic_id) {
+      await openTopic(na.topic_id, na.kp_id || null, "review");
+      return;
+    }
+    await openTopic(na.topic_id || "1.1");
+  }
+
+  async function startMilestoneTestOut(mod, milestoneNum) {
+    const unmasteredReady = (mod.topics || []).filter(
+      (t) => t.status === "ready" && t.node_state !== "mastered" && t.kps && t.kps.length
+    );
+    if (!unmasteredReady.length) return;
+
+    state.milestoneChallenge = {
+      milestoneNum,
+      title: stripModulePrefix(mod.title),
+      queue: unmasteredReady.map((t) => ({
+        topic_id: t.topic_id,
+        title: stripTopicPrefix(t.topic_id, t.title),
+        top_kp_id: t.kps[t.kps.length - 1].kp_id,
+      })),
+      index: 0,
+    };
+
+    const first = state.milestoneChallenge.queue[0];
+    await openTopic(first.topic_id, first.top_kp_id, "test_out");
   }
 
   // -------------------------------------------------------------------------
-  // View 2: Topic Study & Deterministic Exercise Workbench
+  // View 2: Topic Study, Milestone Test-Out & Deterministic Exercise Workbench
   // -------------------------------------------------------------------------
 
-  async function openTopic(topicId, focusKpId = null) {
+  async function openTopic(topicId, focusKpId = null, exerciseMode = "study") {
     const detail = await apiGet(`/api/topic?id=${encodeURIComponent(topicId)}`);
     state.currentTopic = detail;
     state.activeKpId = focusKpId || detail.target_kp_id || (detail.kps[0] && detail.kps[0].kp_id);
     state.lastResult = null;
     switchView("study");
     if (state.activeKpId) {
-      await loadNextExercise({ kp_id: state.activeKpId, mode: "study" });
+      await loadNextExercise({ kp_id: state.activeKpId, mode: exerciseMode });
     }
   }
 
   async function startRemedial(ephemeralId) {
+    state.milestoneChallenge = null;
     const eph = (state.overview.session_queue.ephemeral_remedials || []).find((e) => e.id === ephemeralId);
     state.currentTopic = {
       remedial: eph,
@@ -331,14 +594,36 @@
     if (!topic) {
       container.innerHTML = `
         <div class="panel-card">
-          <p>Select an unlocked topic or due review from the <strong>Skill Graph</strong> to begin.</p>
-          <button class="btn" id="back-to-graph">Open Skill Graph</button>
+          <p>Select a lesson or click <strong>Next Item</strong> on the <strong>Skill Tree</strong> to begin.</p>
+          <button class="btn" id="back-to-graph">Open Skill Tree</button>
         </div>`;
       container.querySelector("#back-to-graph").addEventListener("click", () => switchView("dag"));
       return;
     }
 
-    // Remedial Sidecar Mode
+    // Branch A: Milestone Checkpoint Test-Out Mode (unscaffolded synthesis exam)
+    if (state.milestoneChallenge) {
+      const mc = state.milestoneChallenge;
+      const curItem = mc.queue[mc.index];
+      container.innerHTML = `
+        <div class="study-header">
+          <div>
+            <div class="kicker">★ Milestone ${mc.milestoneNum} Test-Out · Question ${mc.index + 1} of ${mc.queue.length}</div>
+            <h2 style="margin:0.2rem 0">${esc(mc.title)}</h2>
+            <p class="mono-meta" style="margin:0">Assessing Lesson ${esc(curItem.topic_id)}: ${esc(curItem.title)} (unscaffolded synthesis — pass all ${mc.queue.length} to unlock &amp; complete Milestone ${mc.milestoneNum})</p>
+          </div>
+          <button class="btn secondary small" id="exit-milestone-test">Cancel Test-Out</button>
+        </div>
+        <div style="max-width:680px;margin:0 auto" id="drill-slot"></div>`;
+      container.querySelector("#exit-milestone-test").addEventListener("click", () => {
+        state.milestoneChallenge = null;
+        switchView("dag");
+      });
+      renderDrillCard(container.querySelector("#drill-slot"));
+      return;
+    }
+
+    // Branch B: Remedial Sidecar Mode
     if (topic.remedial) {
       const r = topic.remedial;
       const errs = (r.recent_errors || [])
@@ -350,10 +635,10 @@
       container.innerHTML = `
         <div class="study-header">
           <div>
-            <div class="kicker">Self-Dissolving Ephemeral Remedial Module · ${r.mastery_points}/${r.required_points} pts</div>
+            <div class="kicker">Targeted Skill Tune-Up · ${r.mastery_points}/${r.required_points} pts</div>
             <h2>${esc(r.title)}</h2>
           </div>
-          <button class="btn secondary small" id="exit-study">Back to Graph</button>
+          <button class="btn secondary small" id="exit-study">Back to Skill Tree</button>
         </div>
         <div class="study-columns">
           <div class="lesson-prose">
@@ -373,7 +658,8 @@
       return;
     }
 
-    const hud = state.overview.settings.nerd_hud_enabled;
+    // Branch C: Standard Lesson & Practice View
+    const hud = Boolean(state.overview.settings.nerd_hud_enabled);
     const visibleKps = topic.unified_brief
       ? topic.kps
       : topic.kps.filter((kp) => kp.kp_id === state.activeKpId || kp.state.status === "mastered");
@@ -393,7 +679,7 @@
         const st = kp.state;
         const hudMeta = hud
           ? `<div class="mono-meta">Status: ${st.status} (${st.mastery_points}/${st.required_points} gate) · S=${st.stability}d · D=${st.difficulty} · R=${Math.round(st.retrievability * 100)}%${st.known_cold ? " · Pinned Cold (180d+)" : ""}</div>`
-          : `<div class="mono-meta">Gate progress: ${st.mastery_points} / ${st.required_points}</div>`;
+          : `<div class="mono-meta">Concept progress: ${st.status === "mastered" ? "Mastered" : `${st.mastery_points} of ${st.required_points} checks`}</div>`;
 
         const blocksHtml = kp.blocks
           .map((b) => {
@@ -424,8 +710,8 @@
         return `
           <article class="kp-section ${isTarget ? "active-target" : ""}" id="sec-${esc(kp.kp_id)}">
             <div style="display:flex;justify-content:space-between;align-items:baseline;gap:0.5rem">
-              <h3 style="margin:0 0 0.25rem">KP ${kp.index}: ${esc(kp.title)}</h3>
-              <button type="button" class="btn secondary small" data-known-cold="${esc(kp.kp_id)}" title="Pin stability to 180+ days">${st.known_cold ? "Unpin Cold" : "Known Cold (180d)"}</button>
+              <h3 style="margin:0 0 0.25rem">KP ${kp.index}: ${esc(String(kp.title || "").replace(/`/g, ""))}</h3>
+              <button type="button" class="btn secondary small" data-known-cold="${esc(kp.kp_id)}" title="Mark concept trivial (180+ day interval)">${st.known_cold ? "Unpin Cold" : "Already Know Cold"}</button>
             </div>
             ${hudMeta}
             <div style="margin-top:0.85rem">${blocksHtml}${weHtml}</div>
@@ -435,21 +721,21 @@
 
     const speedBanner =
       topic.effective_speed === "3x" && !topic.any_downshifted
-        ? `<span class="mono-meta"> · 3x Leapfrog Active: unified brief + 1 clean solve on top KP masters entire topic</span>`
+        ? `<span class="mono-meta"> · 3x Pace: unified brief + 1 synthesis solve masters entire lesson</span>`
         : topic.any_downshifted
-          ? `<span class="mono-meta"> · Gracefully downshifted to stepwise scaffolding for this topic</span>`
+          ? `<span class="mono-meta"> · Adjusted to step-by-step scaffolding for this lesson</span>`
           : "";
 
     container.innerHTML = `
       <div class="study-header">
         <div>
-          <div class="kicker">Topic ${esc(topic.topic_id)} · ${topic.xp} XP${speedBanner}</div>
-          <h2 style="margin:0.2rem 0 0.5rem">${esc(topic.title)}</h2>
+          <div class="kicker">Lesson ${esc(topic.topic_id)} · ${topic.xp} XP${speedBanner}</div>
+          <h2 style="margin:0.2rem 0 0.5rem">${esc(stripTopicPrefix(topic.topic_id, topic.title))}</h2>
           <div style="display:flex;flex-wrap:wrap;gap:0.4rem">${kpSelector}</div>
         </div>
         <div style="display:flex;gap:0.5rem">
-          <button type="button" class="btn secondary small" id="btn-test-out" title="Skip exposition if you already know this topic">Test-Out Topic</button>
-          <button type="button" class="btn secondary small" id="btn-back-dag">Skill Graph</button>
+          <button type="button" class="btn secondary small" id="btn-test-out" title="Skip exposition if you already know this lesson">Test Out Lesson</button>
+          <button type="button" class="btn secondary small" id="btn-back-dag">Skill Tree</button>
         </div>
       </div>
       <div class="study-columns">
@@ -556,18 +842,19 @@
     if (state.lastResult) {
       const r = state.lastResult;
       const cls = r.correct ? "ok" : "miss";
+      const hud = Boolean(state.overview.settings.nerd_hud_enabled);
       const fireNotes =
-        r.fire_updates && r.fire_updates.length
-          ? `<div class="mono-meta" style="margin-top:0.45rem">FIRe implicit stability propagated: ${r.fire_updates
+        hud && r.fire_updates && r.fire_updates.length
+          ? `<div class="mono-meta" style="margin-top:0.45rem">Implicit review credit applied: ${r.fire_updates
               .map((u) => `${u.kp_id} (+${u.delta_stability}d)`)
               .join(", ")}</div>`
           : "";
       const leapNote =
         r.leapfrogged_kps && r.leapfrogged_kps.length
-          ? `<div class="mono-meta" style="margin-top:0.35rem"><strong>3x Synthesis Leapfrog:</strong> auto-mastered ${r.leapfrogged_kps.join(", ")}</div>`
+          ? `<div class="mono-meta" style="margin-top:0.35rem"><strong>Synthesis Leapfrog:</strong> mastered full lesson (${r.leapfrogged_kps.join(", ")})</div>`
           : "";
       const downNote = r.downshifted_now
-        ? `<div class="mono-meta" style="margin-top:0.35rem">Shifted to stepwise KP scaffolding for this topic so we isolate the gap cleanly.</div>`
+        ? `<div class="mono-meta" style="margin-top:0.35rem">Shifted to step-by-step scaffolding on this lesson so we isolate the gap cleanly.</div>`
         : "";
       const expLine =
         r.expected_value !== undefined
@@ -578,14 +865,26 @@
 
       const intervHtml = r.intervention
         ? `<div class="intervention-alert">
-             <strong>Longitudinal Pattern Detected:</strong> ${esc(r.intervention.message)}
+             <strong>Recurring Mistake Pattern Spotted:</strong> ${esc(r.intervention.message)}
              ${
                r.intervention.ephemeral_module
-                 ? `<div style="margin-top:0.45rem"><button type="button" class="btn small" id="jump-remedial">Open Remedial Sidecar</button></div>`
+                 ? `<div style="margin-top:0.45rem"><button type="button" class="btn small" id="jump-remedial">Open 3-Minute Tune-Up</button></div>`
                  : ""
              }
            </div>`
         : "";
+
+      let nextBtnLabel = "Continue";
+      if (state.milestoneChallenge) {
+        const mc = state.milestoneChallenge;
+        if (!r.correct) {
+          nextBtnLabel = `Open Lesson ${mc.queue[mc.index].topic_id} to Review`;
+        } else if (mc.index + 1 < mc.queue.length) {
+          nextBtnLabel = `Next Milestone Question (${mc.index + 2} of ${mc.queue.length}) →`;
+        } else {
+          nextBtnLabel = `Complete Milestone ${mc.milestoneNum} →`;
+        }
+      }
 
       resultHtml = `
         <div class="feedback-banner ${cls}">
@@ -597,14 +896,20 @@
           ${downNote}
           ${fireNotes}
           <div style="margin-top:0.75rem">
-            <button type="button" class="btn small" id="btn-next-problem">Next Exercise</button>
+            <button type="button" class="btn small" id="btn-next-problem">${esc(nextBtnLabel)}</button>
           </div>
         </div>
         ${intervHtml}`;
     }
 
     const modeTag =
-      ex.mode === "test_out" ? "Test-Out Challenge" : ex.mode === "remedial" ? "Contrastive Remedial" : "Mastery Practice";
+      ex.mode === "test_out"
+        ? "Test-Out Challenge"
+        : ex.mode === "review"
+          ? "Knowledge Check"
+          : ex.mode === "remedial"
+            ? "Targeted Tune-Up"
+            : "Mastery Practice";
 
     slot.innerHTML = `
       <div class="drill-card">
@@ -678,8 +983,32 @@
     const nextBtn = slot.querySelector("#btn-next-problem");
     if (nextBtn) {
       nextBtn.addEventListener("click", async () => {
+        if (state.milestoneChallenge) {
+          const mc = state.milestoneChallenge;
+          if (!state.lastResult || !state.lastResult.correct) {
+            const missed = mc.queue[mc.index];
+            state.milestoneChallenge = null;
+            await openTopic(missed.topic_id);
+            return;
+          }
+          if (mc.index + 1 < mc.queue.length) {
+            mc.index += 1;
+            const nxt = mc.queue[mc.index];
+            await openTopic(nxt.topic_id, nxt.top_kp_id, "test_out");
+            return;
+          }
+          state.milestoneChallenge = null;
+          await bootstrap();
+          switchView("dag");
+          return;
+        }
+
         if (state.currentTopic && state.currentTopic.remedial) {
-          if (state.lastResult && (state.lastResult.ephemeral_archived || (state.lastResult.ephemeral_module && state.lastResult.ephemeral_module.stage === "waiting_48h"))) {
+          if (
+            state.lastResult &&
+            (state.lastResult.ephemeral_archived ||
+              (state.lastResult.ephemeral_module && state.lastResult.ephemeral_module.stage === "waiting_48h"))
+          ) {
             await bootstrap();
             switchView("dag");
             return;
@@ -694,6 +1023,7 @@
     const jumpRemBtn = slot.querySelector("#jump-remedial");
     if (jumpRemBtn && state.lastResult && state.lastResult.intervention) {
       jumpRemBtn.addEventListener("click", async () => {
+        state.milestoneChallenge = null;
         await bootstrap();
         startRemedial(state.lastResult.intervention.ephemeral_module.id);
       });
@@ -754,8 +1084,8 @@
       .map(
         (p) => `
         <div class="deep-dive-box">
-          <div class="mono-meta">Prerequisite ${esc(p.topic_id)} (FIRe e=${p.encompassing_weight})</div>
-          <strong>${esc(p.title)}</strong>
+          <div class="mono-meta">Prerequisite ${esc(p.topic_id)}</div>
+          <strong>${esc(stripTopicPrefix(p.topic_id, p.title))}</strong>
           <p style="margin:0.25rem 0 0;font-size:0.88rem">${esc(p.summary)}</p>
         </div>`
       )
@@ -850,8 +1180,53 @@
   }
 
   // -------------------------------------------------------------------------
-  // View 3: Nerd Mode Engine & FSRS-5 Parameter Inspector
+  // View 3: Nerd Panel (Learning Rate Ratchet Trajectory, FIRe & FSRS-5)
   // -------------------------------------------------------------------------
+
+  function renderDualLearningRateSvg(history) {
+    const pts = Array.isArray(history) && history.length ? history : [{ step: 0, suggested_rate: 1.19, actual_rate: 1.0 }];
+    const series = pts.length === 1 ? [pts[0], { ...pts[0], step: 1 }] : pts;
+
+    const w = 560;
+    const h = 185;
+    const padL = 42;
+    const padR = 20;
+    const padT = 22;
+    const padB = 28;
+    const minX = Number(series[0].step);
+    const maxX = Math.max(minX + 1, Number(series[series.length - 1].step));
+
+    const xOf = (step) => padL + ((step - minX) / (maxX - minX)) * (w - padL - padR);
+    const yOf = (rate) => {
+      const clamped = Math.max(1.0, Math.min(3.0, Number(rate)));
+      return h - padB - ((clamped - 1.0) / 2.0) * (h - padT - padB);
+    };
+
+    const sugCoords = series.map((p) => `${xOf(p.step).toFixed(1)},${yOf(p.suggested_rate).toFixed(1)}`).join(" ");
+    const actCoords = series.map((p) => `${xOf(p.step).toFixed(1)},${yOf(p.actual_rate).toFixed(1)}`).join(" ");
+
+    const gridLines = [1.0, 2.0, 3.0]
+      .map((lvl) => {
+        const y = yOf(lvl).toFixed(1);
+        return `
+          <line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#d5cfc2" stroke-width="1" stroke-dasharray="${lvl === 1 ? "" : "3 3"}" />
+          <text x="8" y="${Number(y) + 4}" font-size="10.5" font-family="monospace" fill="#57544c">${lvl.toFixed(0)}x</text>`;
+      })
+      .join("");
+
+    return `
+      <svg viewBox="0 0 ${w} ${h}" class="svg-chart" role="img" aria-label="Suggested Auto vs Actual Learning Rate over attempts">
+        ${gridLines}
+        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${h - padB}" stroke="#9e9788" stroke-width="1" />
+        <polyline fill="none" stroke="#223d66" stroke-width="2.4" points="${actCoords}" />
+        <polyline fill="none" stroke="#9e4718" stroke-width="2.1" stroke-dasharray="5 4" points="${sugCoords}" />
+        <line x1="${padL + 8}" y1="13" x2="${padL + 28}" y2="13" stroke="#223d66" stroke-width="2.4" />
+        <text x="${padL + 33}" y="16" font-size="10.5" fill="#1e1e1c">Actual Rate Applied</text>
+        <line x1="${padL + 165}" y1="13" x2="${padL + 185}" y2="13" stroke="#9e4718" stroke-width="2.1" stroke-dasharray="5 4" />
+        <text x="${padL + 190}" y="16" font-size="10.5" fill="#9e4718">Suggested Auto Rate (λ̂)</text>
+        <text x="${w - padR - 98}" y="${h - 8}" font-size="10" font-family="monospace" fill="#57544c">Attempts ${minX} → ${pts[pts.length - 1].step}</text>
+      </svg>`;
+  }
 
   function renderSvgPolyline(points, xKey, yKey, yLabel) {
     if (!points || points.length < 2) {
@@ -887,7 +1262,23 @@
 
   function renderNerdView() {
     const container = document.getElementById("view-nerd");
-    const s = state.overview.settings;
+    const ov = state.overview;
+    const s = ov.settings;
+    const lr = ov.learning_rate || {
+      mode: s.learning_speed || "auto",
+      effective_tier: ov.effective_speed || "1x",
+      actual_numeric: parseFloat(ov.effective_speed || "1"),
+      suggested_rate: 1.19,
+      auto_tier: "1x",
+      velocity: 0.54,
+      history: [],
+    };
+    const q = ov.session_queue || { compressed_reviews: [] };
+
+    const equationMd =
+      "$$v_k = (1 - \\alpha)v_{k-1} + \\alpha\\,s_k \\quad (\\alpha = 0.24), \\qquad " +
+      "\\hat{\\lambda}_k = 1 + 2\\,\\mathrm{clip}\\!\\left(\\frac{v_k - 0.50}{0.42},\\; 0,\\; 1\\right)$$";
+
     const weightsInputs = (s.fsrs_weights || [])
       .map(
         (val, i) => `
@@ -907,32 +1298,71 @@
 
     container.innerHTML = `
       <div class="panel-card">
-        <div class="kicker">Pacing, Retention &amp; Gate Parameters</div>
-        <h2 style="margin-top:0.2rem">Scheduling &amp; Velocity Controls</h2>
-        <div class="queue-grid" style="margin-top:1rem">
+        <div class="kicker">Adaptive Acquisition Bandwidth</div>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.8rem">
+          <h2 style="margin:0.15rem 0">Learning Rate &amp; Velocity Ratchet</h2>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.6rem">
+            <div class="speed-group" role="group" aria-label="Learning rate mode">
+              <span class="ctrl-label">Rate</span>
+              <button type="button" class="seg-btn ${s.learning_speed === "auto" ? "active" : ""}" data-nerd-speed="auto">Auto (${esc(lr.auto_tier)})</button>
+              <button type="button" class="seg-btn ${s.learning_speed === "1x" ? "active" : ""}" data-nerd-speed="1x">1x</button>
+              <button type="button" class="seg-btn ${s.learning_speed === "2x" ? "active" : ""}" data-nerd-speed="2x">2x</button>
+              <button type="button" class="seg-btn ${s.learning_speed === "3x" ? "active" : ""}" data-nerd-speed="3x">3x</button>
+            </div>
+            <button type="button" id="nerd-toggle-hud" class="pill-toggle ${s.nerd_hud_enabled ? "on" : ""}">
+              Card S/D/R Overlay: ${s.nerd_hud_enabled ? "On" : "Off"}
+            </button>
+          </div>
+        </div>
+
+        <div class="metric-strip">
+          <span class="metric-chip">Suggested Auto Rate: <strong>${Number(lr.suggested_rate).toFixed(2)}x</strong> (${esc(lr.auto_tier)} tier)</span>
+          <span class="metric-chip">Actual Active Rate: <strong>${Number(lr.actual_numeric).toFixed(1)}x</strong> (${esc(lr.mode)})</span>
+          <span class="metric-chip">EWMA Velocity v: <strong>${Number(lr.velocity).toFixed(3)}</strong></span>
+          <span class="metric-chip">Rolling First-Try Accuracy: <strong>${Math.round((ov.stats.rolling_accuracy || 0.75) * 100)}%</strong></span>
+        </div>
+
+        <div class="deep-dive-box" style="margin:0.75rem 0">
+          <div class="kicker">Governing Hysteresis Ratchet</div>
+          ${renderMarkdown(equationMd)}
+          <p class="mono-meta" style="margin:0.25rem 0 0">Clean unassisted solves push impulse <code>s_k ∈ [0.88, 1.0]</code> (modulated by solve latency around 35s); hints score <code>0.45</code>; misses score <code>0</code>. Discrete auto tiers upshift at <code>1.85x → 2x</code> and <code>2.55x → 3x</code>, and downshift at <code>&lt;2.25x → 2x</code> and <code>&lt;1.55x → 1x</code>.</p>
+        </div>
+
+        ${renderDualLearningRateSvg(lr.history)}
+      </div>
+
+      <div class="panel-card">
+        <div class="kicker">Spaced Repetition &amp; Implicit Graph Compression (FIRe)</div>
+        <h2 style="margin-top:0.2rem">Scheduling, Retention &amp; Provider Controls</h2>
+        <div class="metric-strip" style="margin-bottom:1rem">
+          <span class="metric-chip">Raw Due KPs Below R_target: <strong>${ov.stats.raw_due_reviews}</strong></span>
+          <span class="metric-chip">FIRe Set-Cover Compressed Queue: <strong>${q.compressed_reviews.length}</strong></span>
+          <span class="metric-chip">Est. Steady-State Load: <strong>${ov.stats.estimated_daily_reviews} reviews/day</strong></span>
+        </div>
+        <div class="queue-grid" style="margin-top:0.8rem">
           <div>
             <label class="mono-meta">Desired Retention R_target: <strong id="lbl-r">${s.desired_retention}</strong></label>
             <input id="inp-r" type="range" min="0.75" max="0.97" step="0.01" value="${s.desired_retention}" style="width:100%" />
-            <p class="topic-summary">Lower R_target stretches FSRS intervals ($I \\propto R^{-2}-1$) to cut review volume and maximize frontier speed.</p>
+            <p class="topic-summary">Lower R_target stretches FSRS intervals (I ∝ R⁻² − 1) to cut review volume and maximize new-material velocity.</p>
           </div>
           <div>
             <label class="mono-meta">Base Mastery Gate Points (1–3)</label>
             <select id="inp-gate">
               <option value="1" ${s.mastery_gate_points === 1 ? "selected" : ""}>1 (One clean solve = Mastered)</option>
               <option value="2" ${s.mastery_gate_points === 2 ? "selected" : ""}>2 (Accelerated)</option>
-              <option value="3" ${s.mastery_gate_points === 3 ? "selected" : ""}>3 (Thorough default)</option>
+              <option value="3" ${s.mastery_gate_points === 3 ? "selected" : ""}>3 (Thorough default at 1x)</option>
             </select>
             <label class="mono-meta" style="display:block;margin-top:0.6rem">Prerequisite Policy</label>
             <select id="inp-policy">
               <option value="strict_mastery" ${s.unlock_policy === "strict_mastery" ? "selected" : ""}>Strict Prerequisite Mastery</option>
-              <option value="free_navigation" ${s.unlock_policy === "free_navigation" ? "selected" : ""}>Free Navigation (Unlock All Ready Topics)</option>
+              <option value="free_navigation" ${s.unlock_policy === "free_navigation" ? "selected" : ""}>Free Navigation (Unlock All Ready Lessons)</option>
             </select>
             <label class="mono-meta" style="display:block;margin-top:0.6rem">Optional AI Provider Routing</label>
             <select id="inp-ai-provider">
               <option value="auto" ${(s.ai_provider || "auto") === "auto" ? "selected" : ""}>Auto / Failover (${
-                (state.overview.ai_providers || []).map((p) => p.name).join(" → ") || "none configured"
+                (ov.ai_providers || []).map((p) => p.name).join(" → ") || "none configured"
               })</option>
-              ${(state.overview.ai_providers || [])
+              ${(ov.ai_providers || [])
                 .map(
                   (p) =>
                     `<option value="${esc(p.name)}" ${s.ai_provider === p.name ? "selected" : ""}>${esc(p.name)} (${esc(p.model_fast)})</option>`
@@ -987,14 +1417,30 @@
         <div class="kicker">Course Pack Security &amp; Trust Audit</div>
         <h3 style="margin:0.2rem 0 0.45rem">Community Course Plugin Risk Profile</h3>
         <p class="topic-summary">Third-party course packs carry code-execution risk (if executable <code>solvers/*.py</code> modules are present) and indirect prompt-injection risk (when optional AI features read course prose and <code>[ai]</code> instructions). Audit untrusted community packs before loading, use <code>--disallow-solvers</code> when needed, and only connect stateless, zero-tool completion APIs.</p>
-        <p class="mono-meta">Loaded pack: <strong>${esc(state.overview.course.course_id)}</strong> · Python solvers present: <strong>${
-          (state.overview.course.trust_signals && state.overview.course.trust_signals.solver_files || []).join(", ") || "none"
+        <p class="mono-meta">Loaded pack: <strong>${esc(ov.course.course_id)}</strong> · Python solvers present: <strong>${
+          ((ov.course.trust_signals && ov.course.trust_signals.solver_files) || []).join(", ") || "none"
         }</strong> (execution ${
-          state.overview.course.trust_signals && state.overview.course.trust_signals.solvers_enabled ? "enabled" : "blocked"
+          ov.course.trust_signals && ov.course.trust_signals.solvers_enabled ? "enabled" : "blocked"
         }) · Custom AI prompt fields: <strong>${
-          state.overview.course.trust_signals && state.overview.course.trust_signals.has_custom_ai_prompts ? "yes" : "no"
+          ov.course.trust_signals && ov.course.trust_signals.has_custom_ai_prompts ? "yes" : "no"
         }</strong></p>
       </div>`;
+
+    container.querySelectorAll("[data-nerd-speed]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const speed = btn.getAttribute("data-nerd-speed");
+        const res = await apiPost("/api/settings", { learning_speed: speed });
+        state.overview = res.overview;
+        applyGlobalChrome();
+        renderNerdView();
+      });
+    });
+
+    container.querySelector("#nerd-toggle-hud").addEventListener("click", async () => {
+      const res = await apiPost("/api/settings", { nerd_hud_enabled: !s.nerd_hud_enabled });
+      state.overview = res.overview;
+      renderNerdView();
+    });
 
     const rSlider = container.querySelector("#inp-r");
     rSlider.addEventListener("input", () => {
@@ -1066,7 +1512,7 @@
         <div class="panel-card">
           <div class="kicker">Self-Healing Curriculum Telemetry</div>
           <h3>Zero Flagged Lessons</h3>
-          <p class="topic-summary">Blocks flagged unclear ≥3 times or Knowledge Points with chronic lapses (≥3) or <50% first-try accuracy automatically appear here for revision.</p>
+          <p class="topic-summary">Blocks flagged unclear ≥3 times or Knowledge Points with chronic lapses (≥3) or &lt;50% first-try accuracy automatically appear here for revision.</p>
         </div>`;
       return;
     }
@@ -1122,28 +1568,6 @@
     btn.addEventListener("click", () => switchView(btn.getAttribute("data-view")));
   });
 
-  document.querySelectorAll(".seg-btn[data-speed]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const speed = btn.getAttribute("data-speed");
-      const res = await apiPost("/api/settings", { learning_speed: speed });
-      state.overview = res.overview;
-      applyGlobalChrome();
-      if (state.currentTopic && !state.currentTopic.remedial) {
-        await openTopic(state.currentTopic.topic_id);
-      } else {
-        renderActiveView();
-      }
-    });
-  });
-
-  document.getElementById("toggle-nerd").addEventListener("click", async () => {
-    const next = !state.overview.settings.nerd_hud_enabled;
-    const res = await apiPost("/api/settings", { nerd_hud_enabled: next });
-    state.overview = res.overview;
-    applyGlobalChrome();
-    renderActiveView();
-  });
-
   document.getElementById("toggle-ai").addEventListener("click", async () => {
     const next = !state.overview.settings.ai_assist_enabled;
     const res = await apiPost("/api/settings", { ai_assist_enabled: next });
@@ -1160,8 +1584,8 @@
       document.getElementById("ff-nickname").value = s.tester_nickname || "";
       document.getElementById("ff-invite").value = s.invite_code || "";
       const ctx = state.currentTopic
-        ? `Context: Topic ${state.currentTopic.topic_id || "remedial"} · ${state.activeKpId || ""}`
-        : "Context: Skill Graph";
+        ? `Context: Lesson ${state.currentTopic.topic_id || "tune-up"} · ${state.activeKpId || ""}`
+        : "Context: Skill Tree";
       document.getElementById("feedback-context").textContent = ctx;
       document.getElementById("ff-status").textContent = "";
       ffDrawer.hidden = false;

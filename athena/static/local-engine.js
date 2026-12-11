@@ -590,7 +590,7 @@
     if (!db) {
       db = {
         settings: {
-          learning_speed: "1x",
+          learning_speed: "auto",
           desired_retention: 0.9,
           mastery_gate_points: course.defaults?.mastery_gate_points || 3,
           fire_multiplier: 1.0,
@@ -600,19 +600,21 @@
           daily_xp_goal: 25,
           theme: "academy",
           ai_assist_enabled: true,
-          nerd_hud_enabled: true,
+          nerd_hud_enabled: false,
           fsrs_weights: DEFAULT_WEIGHTS.slice(),
           tester_nickname: "",
           invite_code: "",
         },
         kp_states: {},
         reviews: [],
+        learning_rate_log: [],
         fire_ledger: [],
         block_clarity: {},
         attempt_errors: [],
         ephemeral_modules: [],
       };
     }
+    if (!Array.isArray(db.learning_rate_log)) db.learning_rate_log = [];
     for (const kpId of Object.keys(kpsById)) {
       if (!db.kp_states[kpId]) {
         db.kp_states[kpId] = {
@@ -705,10 +707,69 @@
       return clean / recent.length;
     }
 
+    function stepVelocityRatchet(vPrev, tierPrev, grade, assisted, solveMs) {
+      const alpha = 0.24;
+      const refMs = 35000;
+      let impulse = 0;
+      if (grade >= 3 && !assisted) {
+        const phi = solveMs > 0 ? clamp((refMs - solveMs) / refMs, -0.4, 0.5) : 0;
+        impulse = clamp(0.94 + 0.14 * phi, 0, 1);
+      } else if (grade >= 2) {
+        impulse = 0.45;
+      }
+      const vNext = (1 - alpha) * vPrev + alpha * impulse;
+      const suggested = 1 + 2 * clamp((vNext - 0.5) / 0.42, 0, 1);
+      let tier = tierPrev;
+      if (tier === 1 && suggested >= 1.85) tier = 2;
+      if ((tier === 1 || tier === 2) && suggested >= 2.55) tier = 3;
+      if (tier === 3 && suggested < 2.25) tier = 2;
+      if ((tier === 2 || tier === 3) && suggested < 1.55) tier = 1;
+      return [vNext, suggested, tier];
+    }
+
+    function computeAutoLearningRate() {
+      let v = 0.54;
+      let suggested = 1 + 2 * clamp((v - 0.5) / 0.42, 0, 1);
+      let tier = 1;
+      for (const r of db.reviews) {
+        [v, suggested, tier] = stepVelocityRatchet(v, tier, r.grade, Boolean(r.assisted), r.solve_ms || 0);
+      }
+      return {
+        velocity: Number(v.toFixed(4)),
+        suggested_rate: Number(suggested.toFixed(2)),
+        auto_tier: `${tier}x`,
+        observations: db.reviews.length,
+      };
+    }
+
+    function getLearningRateHistory() {
+      const rawMode = db.settings.learning_speed || "auto";
+      const initAct = rawMode === "auto" ? 1.0 : parseFloat(rawMode);
+      const pts = [{ step: 0, kp_id: "start", suggested_rate: 1.19, actual_rate: initAct, velocity: 0.54, mode: rawMode }];
+      const tail = (db.learning_rate_log || []).slice(-80);
+      const startIdx = Math.max(1, (db.learning_rate_log || []).length - tail.length + 1);
+      tail.forEach((row, idx) => {
+        pts.push({
+          step: startIdx + idx,
+          kp_id: row.kp_id,
+          suggested_rate: Number(Number(row.suggested_rate).toFixed(2)),
+          actual_rate: Number(Number(row.actual_rate).toFixed(2)),
+          velocity: Number(Number(row.velocity).toFixed(4)),
+          mode: row.mode,
+        });
+      });
+      return pts;
+    }
+
+    function cleanTopicLabel(topicId, title) {
+      let s = String(title || "").trim();
+      if (s.startsWith(topicId)) s = s.slice(topicId.length).replace(/^[\s.:—-]+/, "");
+      return s.replace(/`/g, "");
+    }
+
     function effectiveSpeed() {
       if (db.settings.learning_speed !== "auto") return db.settings.learning_speed;
-      const acc = rollingAccuracy();
-      return acc >= 0.88 ? "3x" : acc >= 0.72 ? "2x" : "1x";
+      return computeAutoLearningRate().auto_tier;
     }
 
     function topicMastered(t) {
@@ -837,11 +898,69 @@
       const ephActive = db.ephemeral_modules.filter((e) => e.stage === "active_gate" || e.stage === "due_48h");
       const ephWait = db.ephemeral_modules.filter((e) => e.stage === "waiting_48h");
       const aiActive = Boolean(db.settings.ai_assist_enabled && db.settings.invite_code);
+      const autoLr = computeAutoLearningRate();
+      const effSp = effectiveSpeed();
+
+      const coreFrontier = frontierTopics.filter((t) => !t.optional);
+      const nextFrontier = coreFrontier[0] || frontierTopics[0] || null;
+      let nextAction;
+      if (ephActive.length) {
+        nextAction = {
+          kind: "remedial",
+          ephemeral_id: ephActive[0].id,
+          kicker: "Targeted Skill Tune-Up",
+          headline: "Short targeted drill ready",
+          subtext: "Clears a recurring slip spotted across your recent exercise answers.",
+          button_label: `Next Item: Quick Tune-Up on ${ephActive[0].title}`,
+        };
+      } else if (compressed.length) {
+        const rk = kpsById[compressed[0].kp_id];
+        const rt = rk ? topicsById[rk.topic_id] : null;
+        const sec = rt ? cleanTopicLabel(rt.topic_id, rt.title) : compressed[0].kp_id;
+        nextAction = {
+          kind: "review",
+          topic_id: rt ? rt.topic_id : "",
+          kp_id: compressed[0].kp_id,
+          kicker: "Spaced Repetition Check",
+          headline: `${compressed.length} quick review check${compressed.length !== 1 ? "s" : ""} ready`,
+          subtext: "A brief refresher now locks in earlier lessons before adding new material.",
+          button_label: `Next Item: Test Your Knowledge of ${sec}`,
+        };
+      } else if (nextFrontier) {
+        nextAction = {
+          kind: "lesson",
+          topic_id: nextFrontier.topic_id,
+          kicker: "Recommended Next Step",
+          headline: masteredKps.length ? "Ready for your next lesson" : "Ready for your first lesson",
+          subtext: `${masteredKps.length} of ${Object.keys(kpsById).length} core concepts mastered · Caught up on reviews.`,
+          button_label: `Next Item: Lesson ${nextFrontier.topic_id} on ${cleanTopicLabel(nextFrontier.topic_id, nextFrontier.title)}`,
+        };
+      } else {
+        nextAction = {
+          kind: "review",
+          topic_id: "1.1",
+          kp_id: "1.1.kp3",
+          kicker: "Course Milestone Reached",
+          headline: "All currently published lessons mastered",
+          subtext: `${masteredKps.length} of ${Object.keys(kpsById).length} concepts mastered.`,
+          button_label: "Next Item: Test Your Knowledge of Time Value of Money",
+        };
+      }
 
       return {
         course,
         settings: db.settings,
-        effective_speed: effectiveSpeed(),
+        effective_speed: effSp,
+        learning_rate: {
+          mode: db.settings.learning_speed || "auto",
+          effective_tier: effSp,
+          actual_numeric: parseFloat(effSp),
+          suggested_rate: autoLr.suggested_rate,
+          auto_tier: autoLr.auto_tier,
+          velocity: autoLr.velocity,
+          history: getLearningRateHistory(),
+        },
+        next_action: nextAction,
         ai_active: aiActive,
         static_mode: true,
         stats: {
@@ -1277,13 +1396,24 @@
         }
 
         const xp = graded.correct ? (newlyMastered ? 5 : 2) : 1;
+        const solveMs = Math.max(0, Number(body.solve_ms || 0));
         db.reviews.push({
           kp_id: kp.kp_id,
           exercise_id: inst.exercise_id,
           grade,
           elapsed_days: Number(elapsed.toFixed(3)),
+          solve_ms: solveMs,
           xp_awarded: xp,
           assisted,
+          created_at: tsIso,
+        });
+        const postLr = computeAutoLearningRate();
+        db.learning_rate_log.push({
+          kp_id: kp.kp_id,
+          suggested_rate: postLr.suggested_rate,
+          actual_rate: anyDown ? 1.0 : parseFloat(effSpeed),
+          velocity: postLr.velocity,
+          mode: db.settings.learning_speed || "auto",
           created_at: tsIso,
         });
 

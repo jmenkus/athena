@@ -230,67 +230,280 @@ body {
   margin-bottom: 0.35rem;
 }
 
-/* Module & DAG Grid */
-.module-section {
+/* Up Next Hero Banner & Milestone-Normalized Skill Tree */
+.next-action-hero {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent-primary);
+  border-radius: var(--radius);
+  padding: 1.15rem 1.4rem;
   margin-bottom: 1.9rem;
-}
-
-.module-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  align-items: baseline;
-  border-bottom: 1px solid var(--border-strong);
-  padding-bottom: 0.35rem;
-  margin-bottom: 0.9rem;
+  align-items: center;
+  gap: 1.1rem;
 }
 
-.module-header h2 {
-  margin: 0;
-  font-size: 1.22rem;
+.next-action-hero.review-due {
+  border-left-color: var(--status-due);
+}
+
+.next-action-hero.remedial-due {
+  border-left-color: var(--status-remedial);
+  background: var(--status-remedial-bg);
+}
+
+.next-action-copy h2 {
+  margin: 0.1rem 0 0.25rem;
+  font-size: 1.28rem;
   font-weight: 600;
 }
 
-.topic-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
-  gap: 0.9rem;
+.next-action-copy p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink-secondary);
 }
 
-.topic-card {
-  background: var(--bg-panel);
+.next-item-cta {
+  font-size: 0.96rem;
+  padding: 0.72rem 1.25rem;
+  font-weight: 600;
+  white-space: normal;
+  text-align: left;
+  max-width: 430px;
+  line-height: 1.35;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.skill-tree {
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.tree-stage {
+  position: relative;
+  padding: 0.75rem 0 0.25rem;
+}
+
+.tree-stage-label {
+  text-align: center;
+  position: relative;
+  z-index: 2;
+  margin-bottom: 1rem;
+}
+
+.tree-stage-pill {
+  display: inline-block;
+  background: var(--bg-well);
   border: 1px solid var(--border-hairline);
-  border-radius: var(--radius);
-  padding: 0.95rem 1.05rem;
+  border-radius: 999px;
+  padding: 0.2rem 0.85rem;
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-secondary);
+}
+
+.tree-links-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.tree-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1.15rem;
+  margin-bottom: 1.65rem;
+}
+
+.tree-node {
+  width: 272px;
+  max-width: 100%;
+  background: var(--bg-panel);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 0.85rem 1rem;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  transition: border-color 0.12s ease;
+  transition: transform 0.1s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
-.topic-card.available {
-  border-left: 3px solid var(--accent-primary);
+.tree-node.available {
+  border-color: var(--accent-primary);
+  box-shadow: 0 2px 6px rgba(34, 61, 102, 0.08);
   cursor: pointer;
 }
 
-.topic-card.available:hover,
-.topic-card.mastered:hover {
+.tree-node.available:hover,
+.tree-node.mastered:hover {
+  transform: translateY(-1px);
   border-color: var(--ink-primary);
 }
 
-.topic-card.mastered {
-  border-left: 3px solid var(--status-mastered);
+.tree-node.mastered {
+  border-color: var(--status-mastered);
   background: var(--status-mastered-bg);
   cursor: pointer;
 }
 
-.topic-card.locked {
-  opacity: 0.68;
+.tree-node.locked {
   background: var(--bg-well);
+  border-color: var(--border-hairline);
+  color: var(--ink-secondary);
+  opacity: 0.78;
 }
 
-.topic-card.planned {
+.tree-node.planned {
+  background: var(--bg-canvas);
+  border: 1.5px dashed var(--border-strong);
   opacity: 0.72;
-  border-style: dashed;
+}
+
+.tree-node-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.25rem;
+}
+
+.tree-node-title {
+  font-weight: 600;
+  font-size: 0.98rem;
+  line-height: 1.32;
+  margin-bottom: 0.35rem;
+}
+
+.tree-node-summary {
+  font-size: 0.83rem;
+  line-height: 1.42;
+  color: var(--ink-secondary);
+  margin: 0 0 0.55rem;
+}
+
+.kp-pips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+}
+
+.kp-pip {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+  display: inline-block;
+}
+
+.kp-pip.mastered {
+  background: var(--status-mastered);
+  border-color: var(--status-mastered);
+}
+
+.kp-pip.due {
+  background: var(--status-due);
+  border-color: var(--status-due);
+}
+
+.milestone-gate-wrap {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  margin: 0.2rem 0 1.6rem;
+}
+
+.milestone-gate {
+  width: 100%;
+  max-width: 600px;
+  background: var(--bg-well);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 0.85rem 1.15rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.milestone-gate.achieved {
+  background: var(--status-mastered-bg);
+  border-color: var(--status-mastered);
+}
+
+.milestone-gate.ready-gate {
+  background: var(--bg-panel);
+  border-color: var(--accent-primary);
+}
+
+.milestone-progress-track {
+  width: 150px;
+  height: 6px;
+  background: var(--border-hairline);
+  border-radius: 99px;
+  overflow: hidden;
+  margin-top: 0.35rem;
+}
+
+.milestone-progress-fill {
+  height: 100%;
+  background: var(--status-mastered);
+}
+
+.optional-drawer {
+  max-width: 960px;
+  margin: 1.5rem auto 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius);
+  padding: 0.9rem 1.2rem;
+}
+
+.optional-drawer > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.98rem;
+  color: var(--ink-secondary);
+}
+
+.optional-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+  gap: 0.9rem;
+  margin-top: 0.95rem;
+}
+
+.metric-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin: 0.75rem 0;
+}
+
+.metric-chip {
+  background: var(--bg-well);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
 }
 
 .topic-title {

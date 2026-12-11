@@ -119,6 +119,43 @@ class TestEngineAndRemediation(unittest.TestCase):
         triage = self.db.get_triage_queue(self.course.course_id)
         self.assertTrue(any(item["kp_id"] == "1.4.kp1" for item in triage))
 
+    def test_auto_learning_rate_ratchet_trajectory_and_next_item_cta(self):
+        ov0 = self.engine.get_dag_overview()
+        # Default mode is auto-adjust, starting calmly at 1x scaffolding.
+        self.assertEqual(ov0["settings"]["learning_speed"], "auto")
+        self.assertEqual(ov0["effective_speed"], "1x")
+        # Next Item points to core Lesson 1.1 (never optional sidecar H1).
+        self.assertEqual(ov0["next_action"]["kind"], "lesson")
+        self.assertEqual(ov0["next_action"]["topic_id"], "1.1")
+        self.assertIn("Next Item: Lesson 1.1 on", ov0["next_action"]["button_label"])
+
+        # Consecutive brisk, unassisted clean solves ratchet suggested rate & auto tier 1x -> 2x -> 3x.
+        for _ in range(6):
+            ex = self.engine.next_exercise(kp_id="1.1.kp1")
+            stored = self.engine._active_instances[ex["attempt_token"]]
+            self.engine.submit_attempt(
+                {"attempt_token": ex["attempt_token"], "answer": str(stored["expected_value"]), "solve_ms": 14000}
+            )
+
+        ov_fast = self.engine.get_dag_overview()
+        self.assertEqual(ov_fast["learning_rate"]["auto_tier"], "3x")
+        self.assertGreaterEqual(ov_fast["learning_rate"]["suggested_rate"], 2.55)
+        self.assertGreaterEqual(len(ov_fast["learning_rate"]["history"]), 7)
+
+        # Two consecutive misses ratchet auto tier back down cleanly.
+        for _ in range(2):
+            ex = self.engine.next_exercise(kp_id="1.1.kp1")
+            self.engine.submit_attempt({"attempt_token": ex["attempt_token"], "answer": "-999"})
+        ov_down = self.engine.get_dag_overview()
+        self.assertEqual(ov_down["learning_rate"]["auto_tier"], "1x")
+        self.assertLess(ov_down["learning_rate"]["suggested_rate"], 1.55)
+
+        # When a mastered KP decays past its interval, Next Item switches to "Test Your Knowledge of ...".
+        future = utc_now() + timedelta(days=90)
+        ov_due = self.engine.get_dag_overview(now=future)
+        self.assertEqual(ov_due["next_action"]["kind"], "review")
+        self.assertIn("Next Item: Test Your Knowledge of", ov_due["next_action"]["button_label"])
+
 
 if __name__ == "__main__":
     unittest.main()

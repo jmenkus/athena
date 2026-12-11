@@ -14,26 +14,16 @@
     </div>
 
     <div class="controls-bar">
-      <div class="speed-group" role="group" aria-label="Learning speed">
-        <span class="ctrl-label">Speed</span>
-        <button type="button" class="seg-btn" data-speed="1x" title="Stepwise scaffolding (3-pt gate)">1x</button>
-        <button type="button" class="seg-btn" data-speed="2x" title="Unified topic brief, skip novice warmups">2x</button>
-        <button type="button" class="seg-btn" data-speed="3x" title="Unified brief + 1-shot top-KP synthesis leapfrog">3x</button>
-        <button type="button" class="seg-btn" data-speed="auto" title="Auto-adapt speed from rolling accuracy">Auto</button>
-      </div>
-
-      <button id="toggle-nerd" type="button" class="pill-toggle" title="Toggle live FSRS DSR badges">Nerd HUD</button>
       <button id="toggle-ai" type="button" class="pill-toggle" title="Toggle optional AI assistance">AI: Off</button>
       <button id="btn-ff-feedback" type="button" class="pill-toggle" hidden title="Send usability or lesson feedback &amp; configure invite key">Feedback / Key</button>
-
       <div class="xp-pill" id="xp-pill" title="Daily effort-calibrated XP">0 / 25 XP</div>
     </div>
   </header>
 
   <nav class="subnav" aria-label="Primary views">
-    <button type="button" class="tab-btn active" data-view="dag">Skill Graph &amp; Queue</button>
+    <button type="button" class="tab-btn active" data-view="dag">Skill Tree</button>
     <button type="button" class="tab-btn" data-view="study" id="tab-study">Active Lesson</button>
-    <button type="button" class="tab-btn" data-view="nerd">Engine &amp; FSRS Parameters</button>
+    <button type="button" class="tab-btn" data-view="nerd">Nerd Panel</button>
     <button type="button" class="tab-btn" data-view="triage">Curriculum Triage <span id="triage-count" class="count-badge" hidden>0</span></button>
   </nav>
 

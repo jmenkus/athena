@@ -74,15 +74,17 @@ class AthenaEngine:
 
     def effective_speed(self, settings: Optional[Mapping[str, Any]] = None) -> str:
         cfg = settings or self.db.get_settings()
-        raw = cfg.get("learning_speed", "1x")
+        raw = str(cfg.get("learning_speed", "auto"))
         if raw != "auto":
-            return str(raw)
-        acc = self.db.get_rolling_first_try_accuracy(self.course.course_id)
-        if acc >= 0.88:
-            return "3x"
-        if acc >= 0.72:
-            return "2x"
-        return "1x"
+            return raw
+        return str(self.db.compute_auto_learning_rate(self.course.course_id)["auto_tier"])
+
+    @staticmethod
+    def _clean_topic_label(topic_id: str, title: str) -> str:
+        cleaned = title.strip()
+        if cleaned.startswith(topic_id):
+            cleaned = cleaned[len(topic_id):].lstrip(" .:-—")
+        return cleaned.replace("`", "")
 
     def topic_mastered(self, topic: Topic, states: Mapping[str, Mapping[str, Any]]) -> bool:
         if topic.status != "ready" or not topic.kps:
@@ -218,7 +220,71 @@ class AthenaEngine:
             limit=8,
         )
         ephemerals = self.db.get_active_ephemeral_modules(self.course.course_id, ref)
+        active_ephemerals = [e for e in ephemerals if e["stage"] in ("active_gate", "due_48h")]
         xp_info = self.db.get_xp_and_streak(self.course.course_id, ref)
+        auto_lr = self.db.compute_auto_learning_rate(self.course.course_id)
+
+        # Resolve single highest-priority plain-English "Next Item" recommendation.
+        core_frontier = [t for t in frontier_topics if not t.get("optional")]
+        next_frontier = core_frontier[0] if core_frontier else (frontier_topics[0] if frontier_topics else None)
+        if active_ephemerals:
+            eph0 = active_ephemerals[0]
+            next_action: Dict[str, Any] = {
+                "kind": "remedial",
+                "ephemeral_id": eph0["id"],
+                "kicker": "Targeted Skill Tune-Up",
+                "headline": "Short targeted drill ready",
+                "subtext": "Clears a recurring slip spotted across your recent exercise answers.",
+                "button_label": f"Next Item: Quick Tune-Up on {eph0['title']}",
+            }
+        elif compressed_reviews:
+            rev_kp_id = compressed_reviews[0]["kp_id"]
+            rev_kp = self.course.kps_by_id.get(rev_kp_id)
+            rev_topic = self.course.topics_by_id.get(rev_kp.topic_id) if rev_kp else None
+            sec_title = (
+                self._clean_topic_label(rev_topic.topic_id, rev_topic.title)
+                if rev_topic
+                else rev_kp_id
+            )
+            cnt = len(compressed_reviews)
+            next_action = {
+                "kind": "review",
+                "topic_id": rev_topic.topic_id if rev_topic else "",
+                "kp_id": rev_kp_id,
+                "kicker": "Spaced Repetition Check",
+                "headline": f"{cnt} quick review check{'s' if cnt != 1 else ''} ready",
+                "subtext": "A brief refresher now locks in earlier lessons before adding new material.",
+                "button_label": f"Next Item: Test Your Knowledge of {sec_title}",
+            }
+        elif next_frontier:
+            clean_t = self._clean_topic_label(next_frontier["topic_id"], next_frontier["title"])
+            next_action = {
+                "kind": "lesson",
+                "topic_id": next_frontier["topic_id"],
+                "kicker": "Recommended Next Step",
+                "headline": "Ready for your next lesson" if mastered_kps else "Ready for your first lesson",
+                "subtext": f"{len(mastered_kps)} of {len(self.course.kps_by_id)} core concepts mastered · Caught up on reviews.",
+                "button_label": f"Next Item: Lesson {next_frontier['topic_id']} on {clean_t}",
+            }
+        else:
+            ready_core = [
+                t for m in modules_out if not m["optional"] for t in m["topics"] if t["status"] == "ready"
+            ]
+            fallback_t = ready_core[-1] if ready_core else None
+            clean_fb = (
+                self._clean_topic_label(fallback_t["topic_id"], fallback_t["title"])
+                if fallback_t
+                else self.course.title
+            )
+            next_action = {
+                "kind": "review",
+                "topic_id": fallback_t["topic_id"] if fallback_t else "1.1",
+                "kp_id": fallback_t["kps"][-1]["kp_id"] if (fallback_t and fallback_t["kps"]) else "",
+                "kicker": "Course Milestone Reached",
+                "headline": "All currently published lessons mastered",
+                "subtext": f"{len(mastered_kps)} of {len(self.course.kps_by_id)} concepts mastered · Keep sharp with a synthesis check.",
+                "button_label": f"Next Item: Test Your Knowledge of {clean_fb}",
+            }
 
         return {
             "course": {
@@ -234,6 +300,16 @@ class AthenaEngine:
             },
             "settings": settings,
             "effective_speed": eff_speed,
+            "learning_rate": {
+                "mode": str(settings.get("learning_speed", "auto")),
+                "effective_tier": eff_speed,
+                "actual_numeric": float(eff_speed.rstrip("x")),
+                "suggested_rate": auto_lr["suggested_rate"],
+                "auto_tier": auto_lr["auto_tier"],
+                "velocity": auto_lr["velocity"],
+                "history": self.db.get_learning_rate_history(self.course.course_id),
+            },
+            "next_action": next_action,
             "ai_active": self.ai.is_active(settings),
             "ai_active_provider": self.ai.active_provider_label(settings),
             "ai_providers": self.ai.configured_providers(),
@@ -248,12 +324,12 @@ class AthenaEngine:
                 "rolling_accuracy": round(self.db.get_rolling_first_try_accuracy(self.course.course_id), 3),
             },
             "session_queue": {
-                "ephemeral_remedials": [e for e in ephemerals if e["stage"] in ("active_gate", "due_48h")],
+                "ephemeral_remedials": active_ephemerals,
                 "waiting_remedials": [e for e in ephemerals if e["stage"] == "waiting_48h"],
                 "compressed_reviews": compressed_reviews,
                 "frontier_topics": [
                     {"topic_id": t["topic_id"], "title": t["title"], "xp": t["xp"]}
-                    for t in frontier_topics[:4]
+                    for t in (core_frontier or frontier_topics)[:4]
                 ],
             },
             "triage_queue": self.db.get_triage_queue(self.course.course_id),
@@ -654,6 +730,19 @@ class AthenaEngine:
             solve_ms=solve_ms,
             xp_awarded=xp_awarded,
             assisted=assisted,
+            now_iso=ts_iso,
+        )
+
+        # Log post-attempt suggested auto rate vs actual applied rate for Nerd Panel trajectory.
+        post_lr = self.db.compute_auto_learning_rate(self.course.course_id)
+        applied_numeric = 1.0 if any_downshifted else float(eff_speed.rstrip("x"))
+        self.db.log_learning_rate_point(
+            course_id=self.course.course_id,
+            kp_id=kp_id,
+            suggested_rate=post_lr["suggested_rate"],
+            actual_rate=applied_numeric,
+            velocity=post_lr["velocity"],
+            mode=str(settings.get("learning_speed", "auto")),
             now_iso=ts_iso,
         )
 
