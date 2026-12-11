@@ -6,6 +6,7 @@
 
   const state = {
     csrf: "",
+    availableCourses: [],
     overview: null,
     workloadCurve: [],
     calibration: [],
@@ -100,6 +101,7 @@
   async function bootstrap() {
     const data = await apiGet("/api/bootstrap");
     state.csrf = data.csrf_token;
+    state.availableCourses = data.available_courses || [];
     state.overview = data.overview;
     state.workloadCurve = data.workload_curve || [];
     state.calibration = data.calibration || [];
@@ -112,7 +114,23 @@
     if (!ov) return;
     const settings = ov.settings;
     document.documentElement.setAttribute("data-theme", settings.theme || "academy");
-    document.getElementById("course-badge").textContent = `${ov.course.title} (v${ov.course.version})`;
+
+    const switcher = document.getElementById("course-switcher");
+    const badge = document.getElementById("course-badge");
+    if (switcher && !isStaticBundle && state.availableCourses.length > 1) {
+      switcher.hidden = false;
+      badge.hidden = true;
+      switcher.innerHTML = state.availableCourses
+        .map(
+          (c) =>
+            `<option value="${esc(c.course_id)}" ${c.course_id === ov.course.course_id ? "selected" : ""}>${esc(c.title)} (v${esc(c.version)})</option>`
+        )
+        .join("");
+    } else {
+      if (switcher) switcher.hidden = true;
+      badge.hidden = false;
+      badge.textContent = `${ov.course.title} (v${ov.course.version})`;
+    }
     document.getElementById("xp-pill").textContent =
       `${ov.stats.xp_today} / ${ov.stats.daily_xp_goal} XP · ${ov.stats.streak_days}d streak`;
 
@@ -686,9 +704,11 @@
             const flagCls = b.clarity_count > 0 ? "flagged" : "";
             const label = b.clarity_count > 0 ? `?${b.clarity_count}` : "?";
             const inner =
-              b.kind === "deep_dive"
-                ? `<div class="deep-dive-box"><div class="kicker">${esc(b.title || "Deep Dive")}</div>${renderMarkdown(b.markdown)}</div>`
-                : renderMarkdown(b.markdown);
+              b.kind === "widget"
+                ? `<div data-athena-widget="${esc(b.widget_type)}"></div>${b.markdown ? `<div class="mono-meta" style="margin-bottom:0.6rem">${renderMarkdown(b.markdown)}</div>` : ""}`
+                : b.kind === "deep_dive"
+                  ? `<div class="deep-dive-box"><div class="kicker">${esc(b.title || "Deep Dive")}</div>${renderMarkdown(b.markdown)}</div>`
+                  : renderMarkdown(b.markdown);
             return `
               <div class="content-block">
                 ${inner}
@@ -772,6 +792,9 @@
     });
 
     renderDrillCard(container.querySelector("#drill-slot"));
+    if (window.AthenaWidgets) {
+      window.AthenaWidgets.hydrateWidgets(container);
+    }
   }
 
   function renderDrillCard(slot) {
@@ -1560,6 +1583,22 @@
   // -------------------------------------------------------------------------
 
   document.getElementById("nav-home").addEventListener("click", () => switchView("dag"));
+  const courseSwitcherEl = document.getElementById("course-switcher");
+  if (courseSwitcherEl) {
+    courseSwitcherEl.addEventListener("change", async () => {
+      const res = await apiPost("/api/course/select", { course_id: courseSwitcherEl.value });
+      state.availableCourses = res.available_courses || state.availableCourses;
+      state.overview = res.overview;
+      state.workloadCurve = res.workload_curve || [];
+      state.calibration = res.calibration || [];
+      state.currentTopic = null;
+      state.activeKpId = null;
+      state.activeExercise = null;
+      state.milestoneChallenge = null;
+      applyGlobalChrome();
+      switchView("dag");
+    });
+  }
   document.getElementById("drawer-close").addEventListener("click", () => {
     document.getElementById("clarity-drawer").hidden = true;
   });

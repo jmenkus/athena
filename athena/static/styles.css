@@ -76,6 +76,96 @@ body {
   padding-left: 0.85rem;
 }
 
+.course-switcher {
+  width: auto;
+  max-width: 390px;
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-well);
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+/* Interactive Widgets & Animations */
+.widget-shell {
+  background: var(--bg-well);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 0.95rem 1.05rem;
+  margin: 0.85rem 0;
+}
+
+.widget-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.65rem;
+  border-bottom: 1px solid var(--border-hairline);
+  padding-bottom: 0.55rem;
+}
+
+.widget-cols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.05rem;
+  margin-top: 0.7rem;
+}
+
+.bit-avalanche-grid {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.bit-cell {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.22rem 0;
+  text-align: center;
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  background: var(--bg-panel);
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.bit-cell.flipped {
+  background: #f5dfd5;
+  border-color: var(--status-due);
+  color: var(--status-due);
+  font-weight: 700;
+}
+
+.bit-cell.seed {
+  outline: 2px solid var(--accent-primary);
+}
+
+.pixel-grid {
+  display: grid;
+  grid-template-columns: repeat(16, 11px);
+  grid-template-rows: repeat(16, 11px);
+  gap: 1px;
+  background: var(--border-hairline);
+  border: 1px solid var(--border-strong);
+  padding: 2px;
+}
+
+.px-tile {
+  width: 11px;
+  height: 11px;
+  border: none;
+  padding: 0;
+  display: block;
+}
+
+button.px-tile {
+  cursor: pointer;
+}
+
 .controls-bar {
   display: flex;
   flex-wrap: wrap;

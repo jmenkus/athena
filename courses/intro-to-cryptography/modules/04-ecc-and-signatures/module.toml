@@ -1,0 +1,5 @@
+id = "04-ecc-and-signatures"
+order = 4
+title = "Module 4: Elliptic Curve Cryptography (X25519, Ed25519 & ECDSA)"
+summary = "Elliptic curve group law over F_p, Curve25519 Montgomery ladders & side-channel resistance, and deterministic Ed25519 Schnorr signatures vs. ECDSA nonce-reuse key recovery."
+optional = false

@@ -1,0 +1,10 @@
+Course Pack Dual-Licensing Notice
+=================================
+
+1. Curriculum Prose, Diagrams, Worked Examples & Rubrics (`modules/`, `references/`):
+   Licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA-4.0).
+   See `../../LICENSE-CONTENT` for the full legal text.
+
+2. Executable Parametric Solvers (`solvers/*.py`):
+   Licensed under the Apache License, Version 2.0 (Apache-2.0).
+   See `../../LICENSE` for the full legal text.

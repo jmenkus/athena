@@ -426,6 +426,8 @@ class AthenaEngine:
                             "title": b.title,
                             "markdown": b.markdown,
                             "show_offline": b.show_offline,
+                            "widget_type": b.widget_type,
+                            "widget_props": b.widget_props,
                             "clarity_count": clarity_counts.get(b.block_id, 0),
                         }
                         for b in kp.blocks

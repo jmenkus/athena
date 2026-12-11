@@ -137,6 +137,12 @@ def _eval_node(node: ast.AST, env: Mapping[str, Any]) -> Any:
             return left // right
         if isinstance(node.op, ast.Mod):
             return left % right
+        if isinstance(node.op, ast.BitXor):
+            return int(left) ^ int(right)
+        if isinstance(node.op, ast.BitAnd):
+            return int(left) & int(right)
+        if isinstance(node.op, ast.BitOr):
+            return int(left) | int(right)
         if isinstance(node.op, ast.Pow):
             if isinstance(right, (int, float)) and abs(right) > 1000:
                 raise UnsafeExpressionError("Exponent magnitude exceeds safety bound")

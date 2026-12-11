@@ -87,6 +87,21 @@ class TestServerAndHygiene(unittest.TestCase):
         self.assertLess(len(json.dumps(summary)), 1024)
         self.assertEqual(summary["active_course"], "interest-rate-markets")
 
+        # Multi-course discovery & live course switching (/api/course/select)
+        course_ids = {c["course_id"] for c in boot["available_courses"]}
+        self.assertIn("interest-rate-markets", course_ids)
+        self.assertIn("intro-to-cryptography", course_ids)
+        code, switched = self._req(
+            port,
+            "/api/course/select",
+            "POST",
+            headers=good_hdrs,
+            body={"course_id": "intro-to-cryptography"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(switched["overview"]["course"]["course_id"], "intro-to-cryptography")
+        self.assertEqual(switched["overview"]["stats"]["total_ready_kps"], 29)
+
     def test_repository_zero_commercial_brand_namedrops_and_zero_pii(self):
         # Build patterns via concatenation so this test file itself stays brand-free as plain words.
         forbidden_patterns = [

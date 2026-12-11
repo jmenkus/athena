@@ -25,13 +25,14 @@ STATIC_ASSETS: Dict[str, Tuple[str, str]] = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/math.js": ("math.js", "application/javascript; charset=utf-8"),
+    "/widgets.js": ("widgets.js", "application/javascript; charset=utf-8"),
     "/local-engine.js": ("local-engine.js", "application/javascript; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
 }
 
 
 class AthenaApp:
-    """Application container holding engine state, auth config, and CSRF secret."""
+    """Application container holding multi-course engine registry, auth config, and CSRF secret."""
 
     def __init__(
         self,
@@ -48,15 +49,59 @@ class AthenaApp:
         self.public_origin = (cfg.get("ATHENA_PUBLIC_ORIGIN") or "").strip().rstrip("/")
         self.csrf_token = secrets.token_urlsafe(32)
 
-        course = load_course(course_dir)
         self.db = LearnerDB(data_dir / "learner.db")
-        ai = OptionalAIAdapter(cfg)
+        self.ai = OptionalAIAdapter(cfg)
         webhook_url = (cfg.get("ATHENA_WEBHOOK_URL") or "").strip()
         raw_solvers = (cfg.get("ATHENA_ALLOW_SOLVERS") or "true").strip().lower()
         allow_solvers = raw_solvers not in ("0", "false", "no", "off")
-        self.engine = AthenaEngine(
-            course=course, db=self.db, ai=ai, webhook_url=webhook_url, allow_solvers=allow_solvers
-        )
+
+        # Discover primary course_dir plus any sibling course packs under `courses/*/`.
+        candidate_dirs = [course_dir.resolve()]
+        parent = course_dir.resolve().parent
+        if parent.name == "courses" and parent.is_dir():
+            for child in sorted(parent.iterdir()):
+                if child.is_dir() and (child / "course.toml").is_file() and child.resolve() != course_dir.resolve():
+                    candidate_dirs.append(child.resolve())
+
+        self.engines: Dict[str, AthenaEngine] = {}
+        primary_id = ""
+        for idx, cdir in enumerate(candidate_dirs):
+            course = load_course(cdir)
+            eng = AthenaEngine(
+                course=course,
+                db=self.db,
+                ai=self.ai,
+                webhook_url=webhook_url,
+                allow_solvers=allow_solvers,
+            )
+            self.engines[course.course_id] = eng
+            if idx == 0:
+                primary_id = course.course_id
+
+        saved_cid = str(self.db.get_settings().get("active_course_id") or "").strip()
+        self.active_course_id = saved_cid if saved_cid in self.engines else primary_id
+
+    @property
+    def engine(self) -> AthenaEngine:
+        return self.engines[self.active_course_id]
+
+    def available_courses(self) -> list[Dict[str, str]]:
+        return [
+            {
+                "course_id": eng.course.course_id,
+                "title": eng.course.title,
+                "version": eng.course.version,
+            }
+            for eng in self.engines.values()
+        ]
+
+    def select_course(self, course_id: str) -> AthenaEngine:
+        cid = course_id.strip()
+        if cid not in self.engines:
+            raise KeyError(f"Unknown course {cid!r}")
+        self.active_course_id = cid
+        self.db.update_settings({"active_course_id": cid})
+        return self.engines[cid]
 
     def close(self) -> None:
         self.db.close()
@@ -187,6 +232,7 @@ def create_server(app: AthenaApp, host: str = "127.0.0.1", port: int = 8444) -> 
                     {
                         "user": user,
                         "csrf_token": app.csrf_token,
+                        "available_courses": app.available_courses(),
                         "overview": app.engine.get_dag_overview(),
                         "workload_curve": app.engine.estimate_workload_curve(),
                         "calibration": calibration_buckets(calib_pairs),
@@ -235,6 +281,21 @@ def create_server(app: AthenaApp, host: str = "127.0.0.1", port: int = 8444) -> 
             path = urlsplit(self.path).path
 
             try:
+                if path == "/api/course/select":
+                    cid = str(body.get("course_id", "")).strip()
+                    eng = app.select_course(cid)
+                    _, calib_pairs = app.db.get_review_histories_for_optimizer(eng.course.course_id)
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "available_courses": app.available_courses(),
+                            "overview": eng.get_dag_overview(),
+                            "workload_curve": eng.estimate_workload_curve(),
+                            "calibration": calibration_buckets(calib_pairs),
+                        },
+                    )
+                    return
+
                 if path == "/api/settings":
                     updated = app.db.update_settings(body)
                     self._send_json(

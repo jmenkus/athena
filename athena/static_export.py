@@ -71,6 +71,8 @@ def compile_course_bundle(
                                 "markdown": b.markdown,
                                 "ai_hint": b.ai_hint,
                                 "show_offline": b.show_offline,
+                                "widget_type": b.widget_type,
+                                "widget_props": b.widget_props,
                             }
                             for b in kp.blocks
                         ],
@@ -153,7 +155,7 @@ def build_static_site(
     bundle = compile_course_bundle(course, solver_variants=solver_variants, allow_solvers=allow_solvers)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    for filename in ("styles.css", "math.js", "local-engine.js", "app.js"):
+    for filename in ("styles.css", "math.js", "widgets.js", "local-engine.js", "app.js"):
         src = STATIC_SRC_DIR / filename
         if src.is_file():
             shutil.copyfile(src, out_dir / filename)

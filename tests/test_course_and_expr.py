@@ -8,6 +8,7 @@ from athena.expr import UnsafeExpressionError, audit_solver_source, eval_expr
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RATES_DIR = REPO_ROOT / "courses" / "interest-rate-markets"
+CRYPTO_DIR = REPO_ROOT / "courses" / "intro-to-cryptography"
 
 
 class TestCourseAndExpressions(unittest.TestCase):
@@ -78,6 +79,38 @@ class TestCourseAndExpressions(unittest.TestCase):
         solver_spec = course.kps_by_id["1.3.kp2"].exercises[0]
         with self.assertRaises(UnsafeExpressionError):
             instantiate_exercise(course, solver_spec, seed=1, allow_solvers=False)
+
+    def test_intro_to_cryptography_lints_and_exposes_all_seven_widgets(self):
+        errors = lint_course(CRYPTO_DIR, fuzz_seeds=50)
+        self.assertEqual(errors, [], f"Cryptography course linter failed: {errors}")
+
+        course = load_course(CRYPTO_DIR)
+        self.assertEqual(len(course.modules), 8)
+        self.assertEqual(len(course.topics_by_id), 23)
+        ready = [t for t in course.topics_by_id.values() if t.status == "ready"]
+        planned = [t for t in course.topics_by_id.values() if t.status == "planned"]
+        self.assertEqual(len(ready), 10)
+        self.assertEqual(len(planned), 13)
+        self.assertEqual(len(course.kps_by_id), 29)
+
+        widget_types = {
+            blk.widget_type
+            for kp in course.kps_by_id.values()
+            for blk in kp.blocks
+            if blk.kind == "widget"
+        }
+        self.assertEqual(
+            widget_types,
+            {
+                "caesar-frequency",
+                "xor-two-time-pad",
+                "avalanche-feistel",
+                "ecb-vs-ctr",
+                "hash-merkle",
+                "dh-clock",
+                "rsa-workbench",
+            },
+        )
 
 
 if __name__ == "__main__":

@@ -21,14 +21,27 @@ from .expr import (
 )
 
 
+SUPPORTED_WIDGET_TYPES = {
+    "caesar-frequency",
+    "xor-two-time-pad",
+    "avalanche-feistel",
+    "ecb-vs-ctr",
+    "hash-merkle",
+    "dh-clock",
+    "rsa-workbench",
+}
+
+
 @dataclass
 class ContentBlock:
     block_id: str
-    kind: str  # "prose" | "deep_dive" | "worked_example"
+    kind: str  # "prose" | "deep_dive" | "widget" | "worked_example"
     markdown: str
     title: str = ""
     ai_hint: str = ""
     show_offline: bool = True
+    widget_type: str = ""
+    widget_props: Dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -89,6 +102,7 @@ _FRONTMATTER_RE = re.compile(r"\A\+\+\+\s*\n(.*?)\n\+\+\+\s*\n?(.*)\Z", re.DOTAL
 _KP_HEADING_RE = re.compile(r"^##\s+KP\s+(\d+)\s*:\s*(.+?)(?:\s*\{#([a-zA-Z0-9_.-]+)\})?\s*$", re.MULTILINE)
 _EXERCISES_FENCE_RE = re.compile(r"```toml\s+exercises\s*\n(.*?)```", re.DOTALL)
 _DEEP_DIVE_RE = re.compile(r":::deep-dive\{([^}]*)\}\s*\n(.*?)\n:::", re.DOTALL)
+_WIDGET_RE = re.compile(r":::widget\{([^}]*)\}(?:\s*\n(.*?)\n:::|\s*:::)", re.DOTALL)
 _ATTR_PAIR_RE = re.compile(r'([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*"([^"]*)"')
 _BLOCK_ANCHOR_RE = re.compile(r"^\s*\{#([a-zA-Z0-9_.-]+)\}\s*\n?", re.MULTILINE)
 
@@ -128,7 +142,7 @@ def _parse_kp_body(topic_id: str, kp_id: str, raw_body: str) -> Tuple[List[Conte
     exposition_raw = re.sub(r"^###\s+(?:Exposition|Exercises)\s*$", "", exposition_raw, flags=re.MULTILINE).strip()
 
     blocks: List[ContentBlock] = []
-    deep_dives: List[Tuple[int, int, ContentBlock]] = []
+    special_blocks: List[Tuple[int, int, ContentBlock]] = []
     for idx, match in enumerate(_DEEP_DIVE_RE.finditer(exposition_raw)):
         attrs = _parse_attrs(match.group(1))
         dd_id = attrs.get("id", f"dd{idx + 1}")
@@ -141,16 +155,36 @@ def _parse_kp_body(topic_id: str, kp_id: str, raw_body: str) -> Tuple[List[Conte
             ai_hint=attrs.get("ai_hint", ""),
             show_offline=attrs.get("show_offline", "true").lower() != "false",
         )
-        deep_dives.append((match.start(), match.end(), dd_block))
+        special_blocks.append((match.start(), match.end(), dd_block))
 
-    # Walk segments around deep-dives in reading order.
+    for idx, match in enumerate(_WIDGET_RE.finditer(exposition_raw)):
+        attrs = _parse_attrs(match.group(1))
+        w_type = attrs.get("type", "").strip()
+        w_id = attrs.get("id", f"widget-{w_type or (idx + 1)}")
+        full_id = w_id if w_id.startswith(topic_id) else f"{kp_id}.{w_id}"
+        caption = (match.group(2) or "").strip()
+        w_block = ContentBlock(
+            block_id=full_id,
+            kind="widget",
+            markdown=caption,
+            title=attrs.get("title", w_type.replace("-", " ").title()),
+            ai_hint=attrs.get("ai_hint", ""),
+            show_offline=True,
+            widget_type=w_type,
+            widget_props=attrs,
+        )
+        special_blocks.append((match.start(), match.end(), w_block))
+
+    special_blocks.sort(key=lambda item: item[0])
+
+    # Walk segments around special callouts/widgets in reading order.
     cursor = 0
     auto_idx = 1
-    for start, end, dd_block in deep_dives:
+    for start, end, sp_block in special_blocks:
         segment = exposition_raw[cursor:start].strip()
         if segment:
             auto_idx = _append_prose_paragraphs(blocks, topic_id, kp_id, segment, auto_idx)
-        blocks.append(dd_block)
+        blocks.append(sp_block)
         cursor = end
     tail = exposition_raw[cursor:].strip()
     if tail:
@@ -714,6 +748,11 @@ def lint_course(course_dir: Path, fuzz_seeds: int = 40, allow_solvers: bool = Tr
                 if blk.block_id in seen_blocks:
                     errors.append(f"KP {kp.kp_id}: duplicate block_id {blk.block_id!r}")
                 seen_blocks.add(blk.block_id)
+                if blk.kind == "widget" and blk.widget_type not in SUPPORTED_WIDGET_TYPES:
+                    errors.append(
+                        f"KP {kp.kp_id} ({blk.block_id}): unknown widget type {blk.widget_type!r} "
+                        f"(supported: {sorted(SUPPORTED_WIDGET_TYPES)})"
+                    )
                 errors.extend(_check_math_syntax(blk.markdown, f"{kp.kp_id} ({blk.block_id})"))
 
             has_auto_gradable = False

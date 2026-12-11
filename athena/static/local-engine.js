@@ -293,7 +293,7 @@
         i += 2;
         continue;
       }
-      if ("+-*/%(),<>".includes(ch)) {
+      if ("+-*/%(),<>^&|".includes(ch)) {
         tokens.push({ t: "op", v: ch });
         i++;
         continue;
@@ -353,16 +353,28 @@
     }
 
     function parseCompare() {
-      let left = parseAdd();
+      let left = parseBitwise();
       while (peek() && peek().t === "op" && ["==", "!=", "<", "<=", ">", ">="].includes(peek().v)) {
         const op = next().v;
-        const right = parseAdd();
+        const right = parseBitwise();
         if (op === "==") left = left === right;
         else if (op === "!=") left = left !== right;
         else if (op === "<") left = left < right;
         else if (op === "<=") left = left <= right;
         else if (op === ">") left = left > right;
         else if (op === ">=") left = left >= right;
+      }
+      return left;
+    }
+
+    function parseBitwise() {
+      let left = parseAdd();
+      while (peek() && peek().t === "op" && ["^", "&", "|"].includes(peek().v)) {
+        const op = next().v;
+        const right = parseAdd();
+        if (op === "^") left = Math.trunc(left) ^ Math.trunc(right);
+        else if (op === "&") left = Math.trunc(left) & Math.trunc(right);
+        else if (op === "|") left = Math.trunc(left) | Math.trunc(right);
       }
       return left;
     }

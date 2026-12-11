@@ -43,6 +43,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "theme": "academy",               # "academy" | "cyberpunk" | "y2k" | "vice84"
     "ai_assist_enabled": True,
     "ai_provider": "auto",            # "auto" | "openai" | "anthropic" | "gemini" | "custom"
+    "active_course_id": "",
     "nerd_hud_enabled": False,
     "fsrs_weights": list(DEFAULT_FSRS5_WEIGHTS),
 }
@@ -243,6 +244,8 @@ class LearnerDB:
             updates["ai_assist_enabled"] = bool(patch["ai_assist_enabled"])
         if "ai_provider" in patch and patch["ai_provider"] in {"auto", "openai", "anthropic", "gemini", "custom"}:
             updates["ai_provider"] = patch["ai_provider"]
+        if "active_course_id" in patch and isinstance(patch["active_course_id"], str):
+            updates["active_course_id"] = patch["active_course_id"].strip()[:80]
         if "nerd_hud_enabled" in patch:
             updates["nerd_hud_enabled"] = bool(patch["nerd_hud_enabled"])
         if "fsrs_weights" in patch:

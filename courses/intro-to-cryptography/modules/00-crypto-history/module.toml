@@ -1,0 +1,5 @@
+id = "00-crypto-history"
+order = 0
+title = "Module 0 (Optional Enrichment): Historical Milestones in Cryptology"
+summary = "Electromechanical rotor machines, Bletchley Park known-plaintext Bombe cribs, and the 1970s–1990s public-key revolution."
+optional = true

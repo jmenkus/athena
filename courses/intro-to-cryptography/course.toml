@@ -1,0 +1,58 @@
+spec_version = "1.0"
+id = "intro-to-cryptography"
+title = "Introduction to Modern Cryptography: Ciphers, AEAD, Public-Key & Protocols"
+version = "0.1.0"
+authors = ["jmenkus"]
+tags = ["cryptography", "security", "number-theory", "computer-science", "protocols"]
+
+[license]
+content = "CC-BY-SA-4.0"
+code = "Apache-2.0"
+
+[defaults]
+mastery_gate_points = 3
+numeric_abs_tol = 0.01
+
+[misconceptions.xor_or_addition_confusion]
+title = "Confusing Bitwise XOR (⊕) with Modular Addition or Raw Ciphertext Diff"
+implicated_kps = ["1.2.kp1", "1.2.kp3"]
+contrast_rule = "Bitwise XOR acts independently on each bit without carries (x ⊕ x = 0). Recovering M_2 from a two-time pad requires (C_1 ⊕ C_2) ⊕ M_1, never integer addition or stopping at C_1 ⊕ C_2."
+
+[misconceptions.mitm_double_key_exponent]
+title = "Assuming Double Encryption Squares Keyspace (2^(2k)) Instead of 2^(k+1)"
+implicated_kps = ["1.1.kp3", "2.1.kp3"]
+contrast_rule = "Meet-in-the-Middle precomputes E_{k1}(P) (2^k work + 2^k memory) and probes D_{k2}(C) (2^k work), breaking double encryption in ~2^(k+1) operations (k+1 bits of security, not 2k)."
+
+[misconceptions.birthday_bound_omission]
+title = "Using Preimage Cost (2^n) Instead of Collision Birthday Bound (2^(n/2))"
+implicated_kps = ["1.3.kp3", "2.3.kp1"]
+contrast_rule = "Finding a specific preimage takes ~2^n evaluations, whereas finding ANY colliding pair (or random nonce collision) takes ~2^(n/2) evaluations by the birthday paradox."
+
+[misconceptions.unauthenticated_encryption_integrity]
+title = "Treating Confidentiality-Only Modes (CTR / CBC) as Tamper-Proof Without AEAD"
+implicated_kps = ["1.2.kp3", "2.2.kp3"]
+contrast_rule = "Unauthenticated CTR and CBC are malleable (flipping ciphertext bits predictably flips plaintext bits or leaks padding validity); real systems must use AEAD (AES-GCM / ChaCha20-Poly1305) or Encrypt-then-MAC."
+
+[misconceptions.totient_prime_product_error]
+title = "Computing Euler's Totient of Composite n = p·q as (p·q - 1) Instead of (p - 1)(q - 1)"
+implicated_kps = ["3.1.kp2", "3.3.kp1"]
+contrast_rule = "φ(n) = n - 1 holds ONLY when n is prime. For a semiprime n = p·q with distinct primes, multiples of p and q are non-invertible, leaving φ(p·q) = (p - 1)(q - 1)."
+
+[misconceptions.dh_exponent_sum_vs_product]
+title = "Multiplying Public Shares A·B = g^(a+b) Instead of Raising B^a = g^(ab) in Diffie-Hellman"
+implicated_kps = ["3.1.kp2", "3.2.kp1"]
+contrast_rule = "An eavesdropper can trivially compute A·B ≡ g^(a+b) (mod p) from public transcripts! The private Diffie-Hellman secret is B^a ≡ A^b ≡ g^(a·b) (mod p), which requires private exponent a or b."
+
+[ai]
+tutor_persona = """Applied cryptographer and provable-security educator (Katz-Lindell / Boneh-Shoup rigor). Emphasize adversarial threat models (IND-CPA, IND-CCA2, EUF-CMA), exact modular/bitwise algebra, and why naive textbook primitives fail without nonces, AEAD tags, or OAEP/PSS framing."""
+guardrails = [
+  "Never invent unverified modular arithmetic, XOR values, or hash outputs.",
+  "Always distinguish confidentiality (secrecy) from integrity/authenticity (MACs, AEAD, signatures).",
+  "Reference only prerequisite concepts the learner has already mastered."
+]
+
+[ai.notation]
+"⊕" = "Bitwise exclusive-OR (addition in GF(2)^n)"
+"φ(n)" = "Euler's totient: count of integers in {1..n} coprime to n"
+"IND-CPA / IND-CCA2" = "Indistinguishability under Chosen-Plaintext / Adaptive Chosen-Ciphertext Attack"
+"AEAD" = "Authenticated Encryption with Associated Data"
