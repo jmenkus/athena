@@ -61,3 +61,11 @@ All surfaces, native MathML formulas, and SVG charts consume semantic CSS custom
   - *Executable Solvers (`solvers/*.py`):* Static AST import checks provide defense-in-depth against accidental I/O, not a hardened sandbox against adversarial Python execution. `--disallow-solvers` (`ATHENA_ALLOW_SOLVERS=false`) disables Python solver loading completely for untrusted third-party courses, and `athena lint` / `serve` emit explicit trust notices whenever `solvers/*.py` files exist.
   - *Indirect Prompt Injection:* Course prose, rubrics, and `[ai]` persona fields enter LLM prompts when optional AI tutoring is enabled. Athena mitigates blast radius by issuing strictly stateless, zero-tool completion requests, escaping all rendered HTML/MathML on the client, surfacing course trust indicators in the UI, and warning operators never to route `ATHENA_LLM_BASE_URL` through a tool-enabled agent gateway.
 - **Vendor-Neutral Connectors:** Exposes `GET /api/v1/summary` (compact read-only study status) and optional outbound JSON webhooks on `module.mastered` and `kp.needs_rewrite`.
+
+---
+
+## 5. Engine & Course-Spec Roadmap
+
+- **Additional Built-In Theme Presets:** Complete CSS token palettes and toggle UI for `cyberpunk`, `y2k`, and `vice84` alongside `academy`.
+- **Real-Time Audio & MIDI Input (`audio_performance` Exercise Archetype):** Extend the zero-LLM client engine with `Web Audio API` (`AudioWorklet` pitch tracking in `±cents`, spectral-flux onset timing in `±ms` against a metronome grid, and polyphonic chord matching) plus optional `WebMIDI` capture so community courses can teach **musical instruments, sight-reading, ear training, and spoken pronunciation** with full FIRe graph compression, deterministic performance-error traps, ephemeral measure-level remediation, and optional multimodal AI phrasing feedback.
+- **Adaptive Bayesian Placement Diagnostic:** Fast 15-minute graph binary search to initialize FSRS states across partially known courses prior to daily study.
