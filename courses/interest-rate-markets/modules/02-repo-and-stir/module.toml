@@ -1,0 +1,5 @@
+id = "02-repo-and-stir"
+order = 2
+title = "Module 2: Repo Financing, Money-Market Plumbing & STIR"
+summary = "Collateralized repo & specials, central bank rate corridors (IORB/ON RRP/SRF), SOFR vs. EFFR plumbing, quarter-end turns, 30-Day Fed Funds (ZQ) FOMC pricing, and 1M/3M SOFR futures strips."
+optional = false

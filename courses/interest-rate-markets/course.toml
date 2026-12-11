@@ -1,0 +1,107 @@
+spec_version = "1.0"
+id = "interest-rate-markets"
+title = "Interest Rate Markets: Cash, Repo/STIR, Futures, Swaps, Vol & Global Plumbing"
+version = "0.2.0"
+authors = ["jmenkus"]
+tags = ["finance", "fixed-income", "interest-rates", "repo", "stir", "derivatives", "macro"]
+
+[license]
+content = "CC-BY-SA-4.0"
+code = "Apache-2.0"
+
+[defaults]
+mastery_gate_points = 3
+numeric_abs_tol = 0.02
+
+# Canonical cross-topic misconception catalog for deterministic trap diagnostics & ephemeral remediation
+[misconceptions.compounding_frequency_mismatch]
+title = "Omitting Semi-Annual Period Scaling (m = 2)"
+implicated_kps = ["1.1.kp1", "1.3.kp1"]
+contrast_rule = "US coupon Treasuries compound semi-annually: divide annual coupon and yield by 2 and multiply maturity in years by 2."
+
+[misconceptions.day_count_365_vs_360]
+title = "Using 365 Instead of ACT/360 Money-Market Basis"
+implicated_kps = ["1.1.kp2", "2.1.kp1", "2.2.kp1"]
+contrast_rule = "US money-market instruments (T-bill discount, repo interest, overnight EFFR/SOFR/IORB accrual) use ACT/360; coupon Treasury accrued interest uses ACT/ACT."
+
+[misconceptions.clean_vs_dirty_principal]
+title = "Confusing Clean Quoted Price with Dirty (Invoice) Settlement Price"
+implicated_kps = ["1.3.kp2", "2.1.kp1", "2.1.kp3"]
+contrast_rule = "Notes and bonds quote on Clean Price, but actual cash settlement and repo financing always apply to Dirty Price = Clean Price + Accrued Interest."
+
+[misconceptions.bill_discount_vs_bey]
+title = "Equating T-Bill Bank Discount Rate with Bond-Equivalent Yield"
+implicated_kps = ["1.1.kp3", "1.3.kp3"]
+contrast_rule = "Bank Discount Rate divides by $100 face on ACT/360, systematically understating true return; Bond-Equivalent Yield divides by actual purchase price on ACT/365."
+
+[misconceptions.decimal_vs_32nds_quote]
+title = "Reading Treasury Fractional Ticks as Decimal Hundredths"
+implicated_kps = ["1.4.kp1", "1.4.kp2"]
+contrast_rule = "Digits after the hyphen represent 32nds of a par point (1/32 = $0.03125 per $100), and '+' adds half a 32nd (1/64 = $0.015625)."
+
+[misconceptions.carry_sign_reversal]
+title = "Reversing Coupon Accrual vs. Repo Financing Cost in Net Carry"
+implicated_kps = ["2.1.kp3", "2.1.kp4"]
+contrast_rule = "Long cash bond Net Carry = Coupon Accrual Earned minus Repo Interest Paid on Dirty Price; positive carry cushions against rising yields."
+
+[misconceptions.fed_corridor_floor_vs_ceiling]
+title = "Swapping ON RRP Floor, IORB Reserve Rate & SRF Ceiling Roles"
+implicated_kps = ["2.2.kp1", "3.2.kp1"]
+contrast_rule = "ON RRP sets the overnight rate floor for non-bank money funds (who cannot earn IORB), depository banks earn IORB on reserves, and SRF caps upside repo spikes."
+
+[misconceptions.weekend_turn_accrual_omission]
+title = "Treating a Friday Reporting-Date Repo Turn as 1 Calendar Day Instead of 3"
+implicated_kps = ["1.1.kp2", "2.2.kp3"]
+contrast_rule = "Overnight repo negotiated on a Friday settles Monday and accrues ACT/360 interest across 3 calendar days (Fri, Sat, Sun), tripling a Friday turn spike's weight inside a 30-day term rate."
+
+[misconceptions.stir_100_minus_r_inversion]
+title = "Inverting STIR Futures (100 - R) Price vs. Yield Direction"
+implicated_kps = ["2.3.kp1", "2.4.kp1"]
+contrast_rule = "STIR futures quote at P = 100 - R: falling policy rates push futures prices higher (profiting longs), while rate hikes push futures prices lower."
+
+[misconceptions.fomc_day_weight_inversion]
+title = "Swapping Pre-Meeting and Post-Meeting Calendar Day Weights in ZQ Futures"
+implicated_kps = ["2.3.kp1", "2.3.kp2"]
+contrast_rule = "A mid-month FOMC rate change only shifts daily EFFR on the N_post remaining days of the month, so the monthly average shifts by (N_post / N_total) * Delta_rate."
+
+[misconceptions.sr1_vs_sr3_pv01_scaling]
+title = "Mixing Up 1-Month ($41.67/bp) and 3-Month ($25.00/bp) STIR Futures Basis-Point Values"
+implicated_kps = ["2.3.kp1", "2.4.kp1"]
+contrast_rule = "30-Day Fed Funds (ZQ) and 1M SOFR (SR1) carry $5M notional over 30/360 ($41.67/bp), whereas 3M SOFR (SR3) carries $1M notional over 90/360 ($25.00/bp)."
+
+[misconceptions.convexity_bias_sign_reversal]
+title = "Adding Instead of Subtracting Variation-Margin Convexity Bias When Solving FRA Forward Rates"
+implicated_kps = ["2.4.kp3"]
+contrast_rule = "Daily variation-margin financing forces STIR futures implied rates above forward rates (R_futures = R_forward + Bias), so R_forward = R_futures - Bias."
+
+[misconceptions.auction_tail_vs_through]
+title = "Inverting Auction Tail vs. Stop-Through Signal"
+implicated_kps = ["3.1.kp2", "3.1.kp3"]
+contrast_rule = "In yield-quoted Dutch auctions, Stop-Out Yield > 1:00 PM WI Yield is a 'Tail' (weak demand, cheaper clearing price); Stop-Out < WI is a 'Stop-Through' (strong demand)."
+
+[ai]
+tutor_persona = """Institutional fixed-income desk strategist and quantitative educator. Ground every explanation in $100-par cashflows, no-arbitrage replication, and exact day-count, repo, and STIR quoting conventions."""
+guardrails = [
+  "Never invent unverified bond prices, yields, repo carry figures, STIR settlements, or DV01 numbers.",
+  "Reference only concepts from prerequisite Knowledge Points the learner has already mastered."
+]
+
+[ai.notation]
+"P(0,T)" = "Zero-coupon discount factor from t=0 to T years"
+"AI" = "Accrued interest per $100 par"
+"BEY" = "Bond-Equivalent Yield"
+"GC" = "General Collateral Treasury repo rate"
+"SOFR" = "Secured Overnight Financing Rate (ACT/360)"
+"EFFR" = "Effective Federal Funds Rate (ACT/360)"
+"ZQ" = "Listed 30-Day Federal Funds futures contract ($41.67/bp)"
+"SR1 / SR3" = "Listed 1-Month ($41.67/bp) and 3-Month ($25.00/bp) SOFR futures"
+"WI" = "When-Issued pre-auction forward Treasury trade"
+
+# Preserve learner FSRS progress seamlessly across the v0.2.0 dedicated Repo & STIR Stage 2 insertion
+[migrations.renamed_kps]
+"2.2.kp1" = "3.1.kp1"
+"2.2.kp2" = "3.1.kp2"
+"2.2.kp3" = "3.1.kp3"
+"2.3.kp1" = "3.2.kp1"
+"2.3.kp2" = "3.2.kp2"
+"2.3.kp3" = "3.2.kp3"

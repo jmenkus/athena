@@ -1,0 +1,5 @@
+id = "01-foundations"
+order = 1
+title = "Module 1: Fixed-Income Mathematics, Cash Treasuries & Quoting"
+summary = "Discount factors, compounding & day-count conventions, cash bills/notes/bonds/STRIPS, clean vs. dirty valuation, and fractional 32nds/64ths quoting."
+optional = false

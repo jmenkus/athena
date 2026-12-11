@@ -1,0 +1,5 @@
+id = "03-auctions-and-players"
+order = 3
+title = "Module 3: Treasury Supply, Primary Auctions & Market Players"
+summary = "TBAC & Quarterly Refunding (QRA), When-Issued (WI) short bases, Dutch auction tails vs. stop-throughs, TGA/SOMA liquidity plumbing, Primary Dealers (SLR), Hedge Funds, Real Money/LDI, and Foreigners."
+optional = false

@@ -1,0 +1,5 @@
+id = "01-shannon-and-stream-ciphers"
+order = 1
+title = "Module 1: Threat Models, Shannon Secrecy, XOR & Stream Ciphers"
+summary = "Kerckhoffs's Principle, statistical frequency analysis, bitwise XOR algebra, Shannon's One-Time Pad & two-time-pad key cancellation, and pseudorandom stream ciphers (PRGs)."
+optional = false

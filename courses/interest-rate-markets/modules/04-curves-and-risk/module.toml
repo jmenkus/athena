@@ -1,0 +1,5 @@
+id = "04-curves-and-risk"
+order = 4
+title = "Module 4: Bootstrapping, Forwards, Curves, Flies & Risk Dynamics"
+summary = "Zero-curve bootstrapping, modified/Macaulay duration, DV01 & key-rate risks, convexity & barbell-bullet value, forward rates, and 2s10s/2s5s10s curve and butterfly trades."
+optional = false

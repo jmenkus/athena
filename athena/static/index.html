@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="academy">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Athena — Mastery Learning</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <button id="nav-home" class="brand-btn" type="button">ATHENA</button>
+      <select id="course-switcher" class="course-switcher" hidden aria-label="Select course"></select>
+      <span id="course-badge" class="course-title-pill">Loading course…</span>
+    </div>
+
+    <div class="controls-bar">
+      <button id="toggle-ai" type="button" class="pill-toggle" title="Toggle optional AI assistance">AI: Off</button>
+      <button id="btn-ff-feedback" type="button" class="pill-toggle" hidden title="Send usability or lesson feedback &amp; configure invite key">Feedback / Key</button>
+      <div class="xp-pill" id="xp-pill" title="Daily effort-calibrated XP">0 / 25 XP</div>
+    </div>
+  </header>
+
+  <nav class="subnav" aria-label="Primary views">
+    <button type="button" class="tab-btn active" data-view="dag">Skill Tree</button>
+    <button type="button" class="tab-btn" data-view="study" id="tab-study">Active Lesson</button>
+    <button type="button" class="tab-btn" data-view="nerd">Nerd Panel</button>
+    <button type="button" class="tab-btn" data-view="triage">Curriculum Triage <span id="triage-count" class="count-badge" hidden>0</span></button>
+  </nav>
+
+  <main class="workspace">
+    <section id="view-dag" class="view-pane"></section>
+    <section id="view-study" class="view-pane" hidden></section>
+    <section id="view-nerd" class="view-pane" hidden></section>
+    <section id="view-triage" class="view-pane" hidden></section>
+  </main>
+
+  <div id="selection-popover" class="selection-popover" hidden role="toolbar" aria-label="Ask about highlighted selection">
+    <button id="sel-btn-why" type="button" class="btn small sel-why-btn" title="Ask why this statement, term, or formula holds">Why?</button>
+    <form id="sel-ask-form" class="sel-ask-form">
+      <input id="sel-input-q" type="text" autocomplete="off" placeholder="or ask question (Enter = Why?)…" aria-label="Question about highlighted text" />
+      <button type="submit" class="btn secondary small">Ask</button>
+    </form>
+  </div>
+
+  <aside id="clarity-drawer" class="clarity-drawer" hidden aria-label="Block clarity and reference drawer">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-kicker">Block Clarity &amp; References</div>
+        <div id="drawer-block-id" class="mono-meta"></div>
+      </div>
+      <button id="drawer-close" type="button" class="icon-btn" aria-label="Close drawer">&times;</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <aside id="feedback-drawer" class="clarity-drawer" hidden aria-label="Playtest feedback and invite key">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-kicker">Usability Feedback &amp; Invite Access</div>
+        <div id="feedback-context" class="mono-meta">Static Browser Mode (IndexedDB)</div>
+      </div>
+      <button id="feedback-close" type="button" class="icon-btn" aria-label="Close feedback drawer">&times;</button>
+    </div>
+    <div class="drawer-body">
+      <div class="kicker">Tester Profile &amp; Optional AI Invite Key</div>
+      <label class="mono-meta" for="ff-nickname">Your First Name / Handle (optional, attached to feedback)</label>
+      <input id="ff-nickname" type="text" placeholder="e.g. Alex" style="margin:0.25rem 0 0.7rem" />
+      <label class="mono-meta" for="ff-invite">Invite Code (unlocks cloud AI tutor in static mode)</label>
+      <input id="ff-invite" type="password" placeholder="Optional invite passcode…" style="margin:0.25rem 0 0.7rem" />
+      <button id="ff-save-profile" type="button" class="btn secondary small">Save Profile / Key</button>
+
+      <hr style="border:none;border-top:1px solid var(--border-hairline);margin:1.15rem 0" />
+
+      <div class="kicker">Send UX or Curriculum Feedback</div>
+      <p class="topic-summary">Spot a confusing explanation, awkward mobile control, or typo? Your note is tagged with your active lesson/KP automatically.</p>
+      <textarea id="ff-note" placeholder="What felt confusing, too slow, too fast, or broken?"></textarea>
+      <div style="margin-top:0.6rem;display:flex;align-items:center;gap:0.6rem">
+        <button id="ff-send-note" type="button" class="btn small">Send Feedback</button>
+        <span id="ff-status" class="mono-meta"></span>
+      </div>
+    </div>
+  </aside>
+
+  <script src="./math.js"></script>
+  <script src="./widgets.js"></script>
+  <script src="./local-engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

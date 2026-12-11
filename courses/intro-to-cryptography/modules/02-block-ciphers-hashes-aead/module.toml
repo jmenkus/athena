@@ -1,0 +1,5 @@
+id = "02-block-ciphers-hashes-aead"
+order = 2
+title = "Module 2: Block Ciphers, Modes, Hash Functions & Authenticated Encryption (AEAD)"
+summary = "Feistel networks & AES diffusion, why ECB fails IND-CPA, CBC/CTR malleability vs. AES-GCM AEAD, SHA-256 birthday bounds, HMAC vs. length extension, and Merkle trees."
+optional = false

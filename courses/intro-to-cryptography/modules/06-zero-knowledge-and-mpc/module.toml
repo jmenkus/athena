@@ -1,0 +1,5 @@
+id = "06-zero-knowledge-and-mpc"
+order = 6
+title = "Module 6: Commitments, Zero-Knowledge Proofs & Multi-Party Computation"
+summary = "Hiding/binding Pedersen commitments, Shamir secret sharing, Schnorr Σ-protocols & Fiat–Shamir, zk-SNARK/STARK intuition, and threshold signatures & MPC."
+optional = false

@@ -1,0 +1,5 @@
+id = "07-post-quantum"
+order = 7
+title = "Module 7: Quantum Threats & Post-Quantum Lattice Cryptography"
+summary = "Grover quadratic search vs. Shor polynomial-time factoring/DLP, Learning With Errors (LWE) lattice geometry, and standardized ML-KEM / ML-DSA hybrid deployments."
+optional = false

@@ -1,0 +1,5 @@
+id = "03-number-theory-and-public-key"
+order = 3
+title = "Module 3: Number Theory, Diffie–Hellman & Public-Key Foundations"
+summary = "Modular inverses & Euler's theorem, cyclic groups & Discrete Log asymmetry, Diffie–Hellman key exchange & active MitM, hybrid KEM+DEM, and RSA trapdoors & OAEP/PSS."
+optional = false
