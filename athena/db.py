@@ -186,6 +186,15 @@ class LearnerDB:
             self._conn.execute("PRAGMA journal_mode=WAL;")
             self._conn.execute("PRAGMA synchronous=NORMAL;")
             self._conn.executescript(SCHEMA_SQL)
+            # Upgrade untouched 0-review databases from legacy 1x default to Auto-Adjust default.
+            rev_cnt = int(self._conn.execute("SELECT COUNT(*) FROM review_log").fetchone()[0])
+            mig = self._conn.execute("SELECT value_json FROM settings WHERE key = '_auto_lr_default_v2'").fetchone()
+            if rev_cnt == 0 and mig is None:
+                self._conn.execute(
+                    "INSERT INTO settings (key, value_json) VALUES ('learning_speed', '\"auto\"') "
+                    "ON CONFLICT(key) DO UPDATE SET value_json = '\"auto\"'"
+                )
+                self._conn.execute("INSERT INTO settings (key, value_json) VALUES ('_auto_lr_default_v2', 'true')")
             self._conn.commit()
 
     def close(self) -> None:

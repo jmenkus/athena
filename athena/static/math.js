@@ -77,6 +77,15 @@
           i = j;
           if (cmd === "left" || cmd === "right" || cmd === "bigl" || cmd === "bigr") {
             continue;
+          } else if (cmd === "quad") {
+            atom = "<mspace width='1em'/>";
+          } else if (cmd === "qquad") {
+            atom = "<mspace width='1.8em'/>";
+          } else if (cmd === "hat" || cmd === "bar" || cmd === "tilde") {
+            const [inner, n1] = readGroup(src, i);
+            const mark = cmd === "hat" ? "^" : cmd === "bar" ? "\u00af" : "~";
+            atom = `<mover><mrow>${parseLatexNodes(inner)}</mrow><mo>${mark}</mo></mover>`;
+            i = n1;
           } else if (cmd === "frac") {
             const [num, n1] = readGroup(src, i);
             const [den, n2] = readGroup(src, n1);
