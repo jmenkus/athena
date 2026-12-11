@@ -983,7 +983,104 @@
     render();
   }
 
+  // -------------------------------------------------------------------------
+  // 8. Interactive Time-Exchange-Rate P(0,T) & Compounding Convexity Explorer
+  // -------------------------------------------------------------------------
+  function mountDiscountCurve(el) {
+    let ratePct = 6.0;
+    let horizon = 10;
+
+    el.innerHTML = `
+      <div class="widget-shell">
+        <div class="widget-top">
+          <div>
+            <div class="kicker">Interactive Intuition Lab · Exchange Rate Across Time &amp; Interest-on-Interest</div>
+            <strong>Why Compounding Bends P(0,T) Above Linear Decay &amp; Shrinks Present Value as m &rarr; &infin;</strong>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0.75rem;margin:0.65rem 0">
+          <label class="mono-meta">Quoted Annual Rate y = <strong data-lbl="y">6.0%</strong>
+            <input type="range" min="1" max="14" step="0.5" value="6" data-inp="y" style="width:100%" />
+          </label>
+          <label class="mono-meta">Inspect Maturity T = <strong data-lbl="t">10 yrs</strong>
+            <input type="range" min="1" max="30" step="1" value="10" data-inp="t" style="width:100%" />
+          </label>
+        </div>
+        <svg viewBox="0 0 560 175" class="svg-chart" data-svg="df" aria-label="Discount factor curves by compounding frequency"></svg>
+        <div class="metric-strip" data-slot="readout" style="margin-bottom:0"></div>
+      </div>`;
+
+    function render() {
+      const y = ratePct / 100;
+      el.querySelector('[data-lbl="y"]').textContent = `${ratePct.toFixed(1)}%`;
+      el.querySelector('[data-lbl="t"]').textContent = `${horizon} yr${horizon === 1 ? "" : "s"}`;
+
+      const padL = 42, padR = 18, padT = 18, padB = 26;
+      const W = 560, H = 175;
+      const xOf = (t) => padL + (t / 30) * (W - padL - padR);
+      const yOf = (p) => H - padB - Math.max(0, Math.min(1.02, p)) * (H - padT - padB);
+
+      const poly = (fn) => {
+        const pts = [];
+        for (let t = 0; t <= 30; t += 0.5) {
+          pts.push(`${xOf(t).toFixed(1)},${yOf(fn(t)).toFixed(1)}`);
+        }
+        return pts.join(" ");
+      };
+
+      const pAnn = (t) => Math.pow(1 + y, -t);
+      const pSemi = (t) => Math.pow(1 + y / 2, -2 * t);
+      const pCont = (t) => Math.exp(-y * t);
+      const pLin = (t) => Math.max(0, 1 - y * t);
+
+      const tx = xOf(horizon).toFixed(1);
+      el.querySelector('[data-svg="df"]').innerHTML = `
+        <line x1="${padL}" y1="${yOf(1)}" x2="${W - padR}" y2="${yOf(1)}" stroke="#d5cfc2" stroke-width="1" stroke-dasharray="3 3" />
+        <line x1="${padL}" y1="${yOf(0.5)}" x2="${W - padR}" y2="${yOf(0.5)}" stroke="#d5cfc2" stroke-width="1" stroke-dasharray="3 3" />
+        <line x1="${padL}" y1="${yOf(0)}" x2="${W - padR}" y2="${yOf(0)}" stroke="#9e9788" stroke-width="1" />
+        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="#9e9788" stroke-width="1" />
+        <text x="6" y="${yOf(1) + 4}" font-size="9.5" font-family="monospace" fill="#57544c">$1.00</text>
+        <text x="6" y="${yOf(0.5) + 4}" font-size="9.5" font-family="monospace" fill="#57544c">$0.50</text>
+        <text x="6" y="${yOf(0) + 3}" font-size="9.5" font-family="monospace" fill="#57544c">$0.00</text>
+        <polyline fill="none" stroke="#b5ada0" stroke-width="1.5" stroke-dasharray="4 4" points="${poly(pLin)}" />
+        <polyline fill="none" stroke="#1e6b43" stroke-width="1.9" points="${poly(pAnn)}" />
+        <polyline fill="none" stroke="#223d66" stroke-width="2.2" points="${poly(pSemi)}" />
+        <polyline fill="none" stroke="#9e4718" stroke-width="2.0" stroke-dasharray="5 3" points="${poly(pCont)}" />
+        <line x1="${tx}" y1="${padT}" x2="${tx}" y2="${H - padB}" stroke="#223d66" stroke-width="1" stroke-opacity="0.45" />
+        <circle cx="${tx}" cy="${yOf(pAnn(horizon)).toFixed(1)}" r="3.5" fill="#1e6b43" />
+        <circle cx="${tx}" cy="${yOf(pSemi(horizon)).toFixed(1)}" r="4" fill="#223d66" />
+        <circle cx="${tx}" cy="${yOf(pCont(horizon)).toFixed(1)}" r="3.5" fill="#9e4718" />
+        <text x="${padL + 8}" y="13" font-size="9.5" fill="#1e6b43">&#9644; Annual (m=1)</text>
+        <text x="${padL + 105}" y="13" font-size="9.5" fill="#223d66">&#9644; Semi-Annual (m=2)</text>
+        <text x="${padL + 225}" y="13" font-size="9.5" fill="#9e4718">--- Continuous (e⁻ʸᵀ)</text>
+        <text x="${padL + 365}" y="13" font-size="9.5" fill="#7b776d">&middot;&middot;&middot; Linear Tangent (1 &minus; yT)</text>
+        <text x="${W - padR - 115}" y="${H - 7}" font-size="9.5" font-family="monospace" fill="#57544c">Maturity T: 0 &rarr; 30 yrs</text>`;
+
+      const vAnn = pAnn(horizon);
+      const vSemi = pSemi(horizon);
+      const vCont = pCont(horizon);
+      const gapCents = ((vAnn - vCont) * 100).toFixed(2);
+      el.querySelector('[data-slot="readout"]').innerHTML = `
+        <span class="metric-chip">At T=${horizon}y, $100 face costs:</span>
+        <span class="metric-chip" style="color:#1e6b43">m=1: <strong>$${(vAnn * 100).toFixed(2)}</strong></span>
+        <span class="metric-chip" style="color:#223d66">m=2: <strong>$${(vSemi * 100).toFixed(2)}</strong></span>
+        <span class="metric-chip" style="color:#9e4718">Continuous: <strong>$${(vCont * 100).toFixed(2)}</strong></span>
+        <span class="metric-chip">Interest-on-interest spread (m=1 &rarr; &infin;): <strong>$${gapCents} / $100</strong></span>`;
+    }
+
+    el.querySelector('[data-inp="y"]').addEventListener("input", (ev) => {
+      ratePct = Number(ev.target.value);
+      render();
+    });
+    el.querySelector('[data-inp="t"]').addEventListener("input", (ev) => {
+      horizon = Number(ev.target.value);
+      render();
+    });
+    render();
+  }
+
   const MOUNT_TABLE = {
+    "discount-curve": mountDiscountCurve,
     "caesar-frequency": mountCaesarFrequency,
     "xor-two-time-pad": mountXorTwoTimePad,
     "avalanche-feistel": mountAvalancheFeistel,

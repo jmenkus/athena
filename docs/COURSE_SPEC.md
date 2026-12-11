@@ -6,6 +6,20 @@ An **Athena Course Pack** is a Git-native, plain-text directory of `TOML` manife
 
 ---
 
+## 0. Pedagogical Authoring Standard: Post-AI Intuition Over Rote Mechanics
+
+Athena educates learners for a **post-AI world** where computers already execute multi-decimal arithmetic and formula lookup at zero cost. Every Athena course pack—whether authored by a domain expert or drafted with a coding agent—must prioritize **causal intuition, structural invariants, and conceptual synthesis** over rote memorization and mechanical calculation:
+
+| Element | Anti-Pattern (Do Not Author) | Athena Post-AI Standard (Required) |
+| :--- | :--- | :--- |
+| **Exposition Opening** | Dropping an unmotivated definition or formula out of thin air (*"The discount factor is $P(0,T) = (1+y/m)^{-mT}$"*). | **"Why" Before "What":** Start from the underlying puzzle, arbitrage constraint, physical limit, or historical friction that *forces* the object or convention to exist. |
+| **Formulas & Conventions** | Presenting equations as isolated facts to memorize. | Show **how pieces fit together**: limiting cases ($T \to 0$, $m \to \infty$), directional comparative statics, and links to upstream/downstream nodes. |
+| **Numeric (`parametric`) Drills** | Pocket-calculator drudgery (*"Compute $100 \times (1.02375)^{-14}$ to 3 decimal places"*). | **Mental Structural Math:** Choose clean parameters so learners execute scaling laws, linearity, or practitioner rules-of-thumb *in their heads* in seconds. |
+| **Conceptual (`scenario` / `free_response`) Drills** | Trivial vocabulary recall (*"What does SOFR stand for?"*). | **Causal Judgment & Model Auditing:** Predict directional regime shifts, diagnose broken invariants, or spot fake arbitrages / flawed AI-generated analyses. |
+| **Interactive Visuals (`:::widget`)** | Static walls of algebraic manipulation where visual dynamics are opaque. | Embed zero-CDN interactive labs so computers handle live arithmetic while learners explore slopes, diffusion, symmetry, and failure modes directly. |
+
+---
+
 ## 1. Directory Layout
 
 ```text

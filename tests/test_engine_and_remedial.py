@@ -40,6 +40,17 @@ class TestEngineAndRemediation(unittest.TestCase):
             }
         return self.engine.submit_attempt(body, now=now)
 
+    def _miss_cleanly(self, pub_ex, now=None):
+        if pub_ex["type"] == "parametric":
+            body = {"attempt_token": pub_ex["attempt_token"], "answer": "-999"}
+        elif pub_ex["type"] == "scenario":
+            stored = self.engine._active_instances[pub_ex["attempt_token"]]
+            wrong_idx = (int(stored["expected_index"]) + 1) % len(pub_ex["options"])
+            body = {"attempt_token": pub_ex["attempt_token"], "selected_index": wrong_idx}
+        else:
+            body = {"attempt_token": pub_ex["attempt_token"], "written_answer": "Unsure.", "checked_rubric_ids": []}
+        return self.engine.submit_attempt(body, now=now)
+
     def test_3x_speed_synthesis_leapfrogs_sub_kps_and_unlocks_dependents(self):
         self.assertFalse(self.engine.get_dag_overview()["ai_active"])
         self.db.update_settings({"learning_speed": "3x"})
@@ -63,7 +74,7 @@ class TestEngineAndRemediation(unittest.TestCase):
     def test_3x_speed_miss_gracefully_downshifts_to_kp1(self):
         self.db.update_settings({"learning_speed": "3x"})
         ex = self.engine.next_exercise(kp_id="1.1.kp3")
-        res = self.engine.submit_attempt({"attempt_token": ex["attempt_token"], "answer": "-999"})
+        res = self._miss_cleanly(ex)
         self.assertFalse(res["correct"])
         self.assertTrue(res["downshifted_now"])
 
@@ -132,10 +143,7 @@ class TestEngineAndRemediation(unittest.TestCase):
         # Consecutive brisk, unassisted clean solves ratchet suggested rate & auto tier 1x -> 2x -> 3x.
         for _ in range(6):
             ex = self.engine.next_exercise(kp_id="1.1.kp1")
-            stored = self.engine._active_instances[ex["attempt_token"]]
-            self.engine.submit_attempt(
-                {"attempt_token": ex["attempt_token"], "answer": str(stored["expected_value"]), "solve_ms": 14000}
-            )
+            self._solve_cleanly(ex)
 
         ov_fast = self.engine.get_dag_overview()
         self.assertEqual(ov_fast["learning_rate"]["auto_tier"], "3x")
@@ -145,7 +153,7 @@ class TestEngineAndRemediation(unittest.TestCase):
         # Two consecutive misses ratchet auto tier back down cleanly.
         for _ in range(2):
             ex = self.engine.next_exercise(kp_id="1.1.kp1")
-            self.engine.submit_attempt({"attempt_token": ex["attempt_token"], "answer": "-999"})
+            self._miss_cleanly(ex)
         ov_down = self.engine.get_dag_overview()
         self.assertEqual(ov_down["learning_rate"]["auto_tier"], "1x")
         self.assertLess(ov_down["learning_rate"]["suggested_rate"], 1.55)

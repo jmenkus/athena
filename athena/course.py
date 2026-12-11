@@ -22,6 +22,7 @@ from .expr import (
 
 
 SUPPORTED_WIDGET_TYPES = {
+    "discount-curve",
     "caesar-frequency",
     "xor-two-time-pad",
     "avalanche-feistel",
